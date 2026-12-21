@@ -14,7 +14,7 @@ const ROUTES = [
   [/^gamecenter\/\d{10}\/(play-by-play|boxscore)$/, 20],
   [/^gamecenter\/\d{10}\/(landing|right-rail)$/, 120],
   [new RegExp(`^club-stats/${TEAM}/now$`), 1800],
-  [new RegExp(`^roster/${TEAM}/current$`), 21600],
+  [new RegExp(`^roster/${TEAM}/current$`), 3600],
   [new RegExp(`^club-schedule/${TEAM}/week/now$`), 1800],
   [/^standings\/now$/, 1800],
   [/^player\/\d{7}\/(landing|game-log\/now)$/, 1800],

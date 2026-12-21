@@ -275,6 +275,7 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
 .unit-tag.pp{color:var(--gold)}
 .lu-row.sel{background:color-mix(in srgb,var(--tc) 14%,transparent);border-radius:8px}
 .lu-row.sel .unit-tag{background:var(--ice2);border-color:var(--ice2);color:#fff}
+.lu .ini{font-style:normal}
 .lu em{font-style:normal;font-size:11px;color:var(--ink3);margin-left:6px;font-variant-numeric:tabular-nums}
 .src{font:600 12px 'DM Sans';letter-spacing:1px;text-transform:uppercase;color:var(--gold);border:1px solid #6b5a2f;border-radius:6px;padding:2px 7px;vertical-align:middle;margin-left:8px}
 .inj{margin:8px 0 0;color:var(--warn)}
@@ -282,6 +283,27 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
   .unit-panel{grid-template-columns:1fr}
   .units{width:100%;overflow-x:auto}.units button{flex:1;min-width:44px}
   .rink-bar{gap:8px}
+}
+
+/* ---------- Phones: lines one team at a time, one tidy tile per player ---------- */
+.team-switch{display:none}
+@media (max-width:760px){
+  .team-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin:12px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+  .team-switch button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--ink2);font:700 17px 'Barlow Condensed';letter-spacing:.3px;white-space:nowrap;overflow:hidden}
+  .team-switch button[aria-pressed=true]{background:color-mix(in srgb,var(--tc) 55%,var(--bg2));color:#fff}
+  .team-switch .logo{width:22px;height:22px}
+  .unit-panel[data-side=away]>.unit-col:last-child,.unit-panel[data-side=home]>.unit-col:first-child,
+  .lineups[data-side=away]>.lineup:last-child,.lineups[data-side=home]>.lineup:first-child{display:none}
+  .lineups{margin-top:10px}
+  .lu-row{display:grid;grid-template-columns:40px repeat(3,minmax(0,1fr));gap:6px;align-items:stretch;padding:6px 4px}
+  .lu-row>.unit-tag{align-self:center}
+  .lu-row:has(.unit-tag.pp){grid-template-columns:40px repeat(3,minmax(0,1fr))}
+  .lu-row:has(.unit-tag.pp)>.unit-tag{grid-row:span 2}
+  .lu{flex-direction:column;justify-content:center;gap:2px;min-width:0;border-radius:12px;padding:6px 4px;text-align:center;font-size:12.5px;line-height:1.15}
+  .lu .face.mini{width:30px;height:30px;margin:0}
+  .lu .ini{display:none}
+  .lu span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .lu em{margin:0}
 }
 
 /* ---------- Form & history vs opponent ---------- */

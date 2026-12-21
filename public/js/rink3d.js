@@ -3,6 +3,7 @@
 // x from -100 to 100, y from -42.5 to 42.5).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const W = 200, H = 85, R = 28;
 const PX = 10; // texture pixels per foot
@@ -95,10 +96,17 @@ function labelCanvas(text) {
 // Starting six positions for a team defending the given side (+1 right, -1 left).
 const SLOTS = { C: [12, 0], LW: [14, 20], RW: [14, -20], D1: [42, 14], D2: [42, -14], G: [85, 0] };
 
+// Power saving: the arena animates at 30 images/s (not 60-120), stops drawing when it
+// is off screen or the tab is hidden, and goes to sleep after a while without any touch
+// (it wakes up as soon as it is touched or scrolled back into view).
+const FPS = 30, FRAME_MS = 1000 / FPS, AWAKE_MS = 45000;
+
 export function createRink(container, { onPick, small = false, shiftX = 0, autoRotateSpeed = 0.35 } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  let running = true, inView = true, raf = 0, last = 0, awakeUntil = 0, dirty = true, t = 0;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
+  // Phones have 3x screens: drawing 9 pixels per pixel heats them for no visible gain.
+  renderer.setPixelRatio(Math.min(devicePixelRatio, small ? 1.25 : 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
 
@@ -106,12 +114,13 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 1500);
   camera.position.set(0, 110, 120);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
+  controls.enableDamping = true; controls.dampingFactor = 0.1; // per frame, so doubled for 30 images/s
   controls.maxPolarAngle = Math.PI / 2.15;
   controls.minDistance = 60; controls.maxDistance = 320;
   controls.autoRotate = !reduced; controls.autoRotateSpeed = autoRotateSpeed;
   controls.enablePan = false;
   renderer.domElement.addEventListener('pointerdown', () => { controls.autoRotate = false; }, { once: true });
+  controls.addEventListener('start', () => wake());
 
   scene.add(new THREE.HemisphereLight(0xdfeeff, 0x1a2a44, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(40, 120, 60); scene.add(sun);
@@ -144,22 +153,21 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
   kick.position.y = 0.01; scene.add(kick);
   const glass = new THREE.Mesh(
     new THREE.ExtrudeGeometry(outer, { depth: 6, bevelEnabled: false, curveSegments: 24 }).rotateX(-Math.PI / 2),
-    new THREE.MeshPhysicalMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.12, roughness: 0, side: THREE.DoubleSide, depthWrite: false }),
+    new THREE.MeshStandardMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.12, roughness: 0, side: THREE.DoubleSide, depthWrite: false }),
   );
   glass.position.y = 3.5; scene.add(glass);
 
   // Nets
+  // (all the frame parts of both nets are merged into one mesh, the mesh into another: 2 draw calls)
+  const netFrames = [], netMeshes = [];
   for (const sx of [-1, 1]) {
-    const net = new THREE.Group();
-    const red = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.4 });
-    const post = new THREE.CylinderGeometry(0.12, 0.12, 4, 10);
-    for (const z of [-3, 3]) { const p = new THREE.Mesh(post, red); p.position.set(0, 2, z); net.add(p); }
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 6, 10).rotateX(Math.PI / 2), red); bar.position.set(0, 4, 0); net.add(bar);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(3.3, 4, 6), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, wireframe: true }));
-    mesh.position.set(1.65, 2, 0); net.add(mesh);
-    net.position.set(89 * sx, 0, 0); net.rotation.y = sx > 0 ? 0 : Math.PI;
-    scene.add(net);
+    const place = (geo) => geo.rotateY(sx > 0 ? 0 : Math.PI).translate(89 * sx, 0, 0);
+    for (const z of [-3, 3]) netFrames.push(place(new THREE.CylinderGeometry(0.12, 0.12, 4, 10).translate(0, 2, z)));
+    netFrames.push(place(new THREE.CylinderGeometry(0.12, 0.12, 6, 10).rotateX(Math.PI / 2).translate(0, 4, 0)));
+    netMeshes.push(place(new THREE.BoxGeometry(3.3, 4, 6).translate(1.65, 2, 0)));
   }
+  scene.add(new THREE.Mesh(mergeGeometries(netFrames), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.4 })));
+  scene.add(new THREE.Mesh(mergeGeometries(netMeshes), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, wireframe: true })));
 
   // ---------- Arena: stands with crowd, LED ribbon, hanging scoreboard, light beams ----------
   scene.fog = new THREE.Fog(0x0a1223, 260, 620);
@@ -170,13 +178,13 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
   const crowdPos = [], crowdCol = [];
   const crowdColors = [new THREE.Color(0xffffff), new THREE.Color(0x1d2b45), new THREE.Color(0x30405e), new THREE.Color(0xd9d9d9)];
   const teamCol = new THREE.Color(0x568fe0), awayCol = new THREE.Color(0xc8102e);
+  const stepGeos = [];
   for (let i = 0; i < ROWS; i++) {
     const d = START + i * STEP_D + (i >= ROWS * 0.6 ? 6 : 0); // gap before the upper bowl
     const ring = rinkShape(d + STEP_D);
     ring.holes.push(new THREE.Path(rinkShape(d).getPoints(40)));
     const h = 4 + i * STEP_H + (i >= ROWS * 0.6 ? 6 : 0);
-    const step = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: h, bevelEnabled: false, curveSegments: 16 }).rotateX(-Math.PI / 2), standMat);
-    scene.add(step);
+    stepGeos.push(new THREE.ExtrudeGeometry(ring, { depth: h, bevelEnabled: false, curveSegments: 16 }).rotateX(-Math.PI / 2));
     // crowd: one dot per seat along this row
     const pts = rinkShape(d + STEP_D * 0.55).getSpacedPoints(Math.round((2 * (W + H) + 2 * Math.PI * d) / 2.1));
     for (const p of pts) {
@@ -186,6 +194,9 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
       crowdCol.push(...(r < 0.45 ? teamCol : r < 0.55 ? awayCol : crowdColors[(Math.random() * 4) | 0]).toArray());
     }
   }
+  // One mesh for the whole bowl instead of one per row (20 draw calls -> 1).
+  scene.add(new THREE.Mesh(mergeGeometries(stepGeos), standMat));
+  stepGeos.forEach((g) => g.dispose());
   const crowdGeo = new THREE.BufferGeometry();
   crowdGeo.setAttribute('position', new THREE.Float32BufferAttribute(crowdPos, 3));
   crowdGeo.setAttribute('color', new THREE.Float32BufferAttribute(crowdCol, 3));
@@ -218,16 +229,17 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
   for (const x of [-10, 10]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 60, 6), frameMat); c.position.set(x, SB_H / 2 + 30, 0); board.add(c); }
   board.position.y = small ? 46 : 52; scene.add(board);
   // Light beams from the roof
-  const beams = new THREE.Group();
+  const beamGeos = [];
   const beamMat = new THREE.MeshBasicMaterial({ color: 0xbfdcff, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   for (let i = 0; i < 8; i++) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(16, 110, 24, 1, true), beamMat);
+    const cone = new THREE.Object3D();
     const a = (i / 8) * Math.PI * 2;
     cone.position.set(Math.cos(a) * 70, 55, Math.sin(a) * 30);
     cone.lookAt(Math.cos(a) * 40, 0, Math.sin(a) * 18); cone.rotateX(Math.PI / 2);
-    beams.add(cone);
+    cone.updateMatrix();
+    beamGeos.push(new THREE.ConeGeometry(16, 110, 24, 1, true).applyMatrix4(cone.matrix));
   }
-  scene.add(beams);
+  scene.add(new THREE.Mesh(mergeGeometries(beamGeos), beamMat));
 
   function setScoreboard({ away = '', home = '', awayScore = null, homeScore = null, status = '', awayColor = '#c8102e', homeColor = '#568fe0', awayLogo = null, homeLogo = null } = {}) {
     const g = sbCanvas.getContext('2d');
@@ -246,6 +258,7 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
     g.font = '600 52px "DM Sans", sans-serif'; g.fillStyle = '#ffd166';
     g.fillText(status, 512, 400);
     sbTex.needsUpdate = true;
+    invalidate();
   }
   setScoreboard({ away: '', home: '', status: 'STATS NHL' });
 
@@ -259,6 +272,7 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
       col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true;
+    invalidate();
   }
 
   const playersGroup = new THREE.Group(); scene.add(playersGroup);
@@ -278,23 +292,39 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
     // On wide screens the hero text sits on the left: push the arena to the right.
     if (shiftX && w > 760) camera.setViewOffset(w, h, -w * shiftX, 0, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
+    invalidate();
   }
   const ro = new ResizeObserver(resize); ro.observe(container); resize();
 
-  let running = true, visible = true;
-  const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }); io.observe(container);
-  const t0 = performance.now();
-  (function loop() {
-    if (!running) return;
-    requestAnimationFrame(loop);
-    if (!visible) return;
-    const t = (performance.now() - t0) / 1000;
-    for (const s of shotsGroup.children) if (s.userData.goal) s.children[1].material.opacity = 0.35 + 0.25 * Math.sin(t * 3);
-    board.rotation.y = t * 0.15;
-    crowd.material.size = 1.5 + 0.15 * Math.sin(t * 6);
-    controls.update();
-    renderer.render(scene, camera);
-  })();
+  // ---------- Render loop: 30 images/s while awake, nothing at all while asleep ----------
+  function frame(now) {
+    raf = 0;
+    if (!running || !inView || document.hidden) return;
+    const awake = now < awakeUntil;
+    if (now - last >= FRAME_MS - 2 || (dirty && !awake)) {
+      const dt = Math.min((now - last) / 1000, 0.1);
+      last = now;
+      if (awake) {
+        t += dt;
+        for (const s of shotsGroup.children) if (s.userData.goal) s.children[1].material.opacity = 0.35 + 0.25 * Math.sin(t * 3);
+        board.rotation.y = t * 0.15;
+        crowd.material.size = 1.5 + 0.15 * Math.sin(t * 6);
+      }
+      controls.update(dt);
+      renderer.render(scene, camera);
+      dirty = false;
+    }
+    if (awake || dirty) raf = requestAnimationFrame(frame);
+  }
+  function schedule() { if (!raf && running && inView && !document.hidden) raf = requestAnimationFrame(frame); }
+  function wake(ms = AWAKE_MS) { awakeUntil = Math.max(awakeUntil, performance.now() + ms); schedule(); }
+  function invalidate() { dirty = true; schedule(); }
+  // While asleep, a drag still redraws (and wakes the arena up).
+  controls.addEventListener('change', () => { if (performance.now() >= awakeUntil) invalidate(); });
+  const io = new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView) wake(); }); io.observe(container);
+  const onVis = () => { if (!document.hidden) wake(); };
+  document.addEventListener('visibilitychange', onVis);
+  wake();
 
   // Tap / click on a player token
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
@@ -315,7 +345,7 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
 
   async function setCenterLogo(src) {
     const img = await loadImage(src);
-    iceTex.image = drawMarkings(img); iceTex.needsUpdate = true;
+    iceTex.image = drawMarkings(img); iceTex.needsUpdate = true; invalidate();
   }
 
   // teams: [{ side: 1|-1, color, players: { C, LW, RW, D1, D2, G } }]
@@ -339,6 +369,7 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
         ring.position.set(x, 0.05, z);
         playersGroup.add(token, label, ring);
         pickables.push(token);
+        invalidate();
       }
     }
   }
@@ -359,10 +390,20 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
       g.position.set(s.x, 0, -s.y);
       shotsGroup.add(g);
     }
+    invalidate();
+  }
+
+  // Move the live arena into a freshly rendered page instead of rebuilding it.
+  function attach(el, opts = {}) {
+    if (el === container) return;
+    ro.disconnect(); io.disconnect();
+    container = el; el.appendChild(renderer.domElement);
+    if ('onPick' in opts) onPick = opts.onPick;
+    ro.observe(el); io.observe(el); resize(); wake();
   }
 
   return {
-    setCenterLogo, setLineups, setShots, setScoreboard, setColors, loadImage,
-    dispose() { running = false; ro.disconnect(); io.disconnect(); controls.dispose(); clear(playersGroup); clear(shotsGroup); renderer.dispose(); renderer.domElement.remove(); },
+    setCenterLogo, attach, wake, small, setLineups, setShots, setScoreboard, setColors, loadImage,
+    dispose() { running = false; cancelAnimationFrame(raf); document.removeEventListener('visibilitychange', onVis); ro.disconnect(); io.disconnect(); controls.dispose(); clear(playersGroup); clear(shotsGroup); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

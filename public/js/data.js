@@ -44,7 +44,7 @@ function teamData(abbr, stats, roster) {
   const numbers = new Map();
   if (roster) for (const p of [...(roster.forwards || []), ...(roster.defensemen || []), ...(roster.goalies || [])]) numbers.set(p.id, p.sweaterNumber);
   const keep = (id) => !current || current.has(id);
-  const skaters = (stats?.skaters || []).filter((s) => keep(s.playerId)).map((s) => ({
+  const allSkaters = (stats?.skaters || []).map((s) => ({
     id: s.playerId, team: abbr,
     first: txt(s.firstName), last: txt(s.lastName),
     name: `${txt(s.firstName)} ${txt(s.lastName)}`.trim(),
@@ -56,7 +56,7 @@ function teamData(abbr, stats, roster) {
     goals: s.goals || 0, assists: s.assists || 0, points: s.points || 0, shots: s.shots || 0,
     ppg: s.powerPlayGoals || 0, plusMinus: s.plusMinus || 0, toi: s.avgTimeOnIcePerGame || 0,
   }));
-  const goalies = (stats?.goalies || []).filter((g) => keep(g.playerId)).map((g) => ({
+  const allGoalies = (stats?.goalies || []).map((g) => ({
     id: g.playerId, team: abbr,
     name: `${txt(g.firstName)} ${txt(g.lastName)}`.trim(), last: txt(g.lastName),
     short: `${txt(g.firstName).charAt(0)}. ${txt(g.lastName)}`,
@@ -65,7 +65,23 @@ function teamData(abbr, stats, roster) {
     gaa: g.goalsAgainstAverage, savePct: g.savePercentage, shutouts: g.shutouts || 0,
     rating: goalieRating({ savePct: g.savePercentage, gaa: g.goalsAgainstAverage, starts: g.gamesStarted }),
   }));
-  return { skaters, goalies };
+  // Players on the roster who have not played for the team yet this season (back from a
+  // long injury, call-up, trade): no stats, but they must still be found in the lineups.
+  const known = new Set([...allSkaters, ...allGoalies].map((p) => p.id));
+  for (const [list, isG] of [[roster?.forwards, false], [roster?.defensemen, false], [roster?.goalies, true]]) {
+    for (const p of list || []) {
+      if (known.has(p.id)) continue;
+      const first = txt(p.firstName), last = txt(p.lastName);
+      const base = { id: p.id, team: abbr, first, last, name: `${first} ${last}`.trim(), short: `${first.charAt(0)}. ${last}`, number: p.sweaterNumber ?? null, headshot: p.headshot, gp: 0 };
+      if (isG) allGoalies.push({ ...base, starts: 0, wins: 0, losses: 0, otl: 0, gaa: null, savePct: null, shutouts: 0, rating: goalieRating({ savePct: null, gaa: null, starts: 0 }) });
+      else allSkaters.push({ ...base, posCode: p.positionCode, posLabel: POS[p.positionCode] || p.positionCode, pos: p.positionCode === 'D' ? 'D' : 'F', goals: 0, assists: 0, points: 0, shots: 0, ppg: 0, plusMinus: 0, toi: 0 });
+    }
+  }
+  // Estimated lines use the current roster only; Daily Faceoff names are looked up in the
+  // whole pool, so a player activated today (roster not refreshed yet) is not lost.
+  const skaters = allSkaters.filter((s) => keep(s.id) && (s.gp > 0 || !stats));
+  const goalies = allGoalies.filter((g) => keep(g.id) && (g.gp > 0 || !stats));
+  return { skaters, goalies, pool: { skaters: allSkaters, goalies: allGoalies } };
 }
 
 // Main loader: everything for one date (America/New_York calendar day).
@@ -121,6 +137,7 @@ export async function loadNight(date) {
       t.starter = likelyStarter(data.goalies, t.b2b);
       t.lines = estimateLines(data.skaters);
       t.skaters = data.skaters;
+      t.pool = data.pool || { skaters: data.skaters, goalies: data.goalies };
     }
     players.push(...gamePlayers(g, leagueGa));
   }
@@ -161,10 +178,11 @@ function matcher(list) {
 export async function applyDailyFaceoff(g, leagueGa) {
   const res = await Promise.all([g.away, g.home].map((t) => fetch('/api/lines/' + t.abbr).then((r) => r.json()).catch(() => null)));
   let changed = false;
+  const fresh = [];
   [g.away, g.home].forEach((t, i) => {
     const d = res[i];
     if (!d?.groups?.f1) { t.linesSource = 'estimate'; return; }
-    const find = matcher(t.skaters), findG = matcher(t.goalies);
+    const find = matcher(t.pool?.skaters || t.skaters), findG = matcher(t.pool?.goalies || t.goalies);
     const rank = (pos) => { const i = ['lw', 'c', 'rw', 'ld', 'rd'].findIndex((k) => String(pos || '').startsWith(k)); return i < 0 ? 9 : i; };
     // Order each unit LW, C, RW (or LD, RD) using Daily Faceoff's position tags.
     const unit = (k) => [...(d.groups[k] || [])].map((x, i) => ({ x, i })).sort((a, b) => (/^[fd]\d$/.test(k) ? rank(a.x.pos) - rank(b.x.pos) : 0) || a.i - b.i).map(({ x }) => find(x.name)).filter(Boolean);
@@ -173,14 +191,30 @@ export async function applyDailyFaceoff(g, leagueGa) {
     if (lines.length < 3 || pairs.length < 2) { t.linesSource = 'estimate'; return; }
     // Daily Faceoff lists LW, C, RW: keep that order for the rink.
     t.lines = { lines, pairs };
+    // Players Daily Faceoff dresses tonight but who were not in our list (just back from
+    // injury, called up today...) are added so they get their card and probabilities.
+    const have = new Set(t.skaters.map((p) => p.id));
+    for (const p of [...lines, ...pairs].flat()) if (!have.has(p.id)) { t.skaters.push(p); have.add(p.id); if (!p.gp) fresh.push(p); }
     t.pp = ['pp1', 'pp2'].map(unit).filter((l) => l.length);
     const g1 = (d.groups.g || []).map((x) => findG(x.name)).filter(Boolean)[0];
-    if (g1) t.starter = g1;
+    if (g1) { t.starter = g1; if (!t.goalies.some((x) => x.id === g1.id)) t.goalies.push(g1); }
     t.injured = (d.injuries || []).map((x) => x.name);
     t.linesSource = 'dailyfaceoff'; t.linesUpdated = d.updated || null;
     changed = true;
   });
+  // No game yet this season: use last season's numbers so the probabilities are not
+  // those of an average player (e.g. a star back from a long injury).
+  await Promise.all(fresh.map((p) => lastSeasonInto(p, g.start)));
   return changed;
+}
+async function lastSeasonInto(p, start) {
+  const d = String(start || new Date().toISOString());
+  const y = Number(d.slice(0, 4)) - (Number(d.slice(5, 7)) < 9 ? 1 : 0) - 1;
+  const log = (await tryGet(`player/${p.id}/game-log/${y}${y + 1}/2`))?.gameLog || [];
+  if (!log.length) return;
+  const sum = (k) => log.reduce((a, x) => a + (x[k] || 0), 0);
+  const toi = log.reduce((a, x) => { const [m, s2] = String(x.toi || '0:0').split(':').map(Number); return a + (m || 0) * 60 + (s2 || 0); }, 0);
+  Object.assign(p, { gp: log.length, goals: sum('goals'), assists: sum('assists'), points: sum('points'), shots: sum('shots'), ppg: sum('powerPlayGoals'), plusMinus: sum('plusMinus'), toi: toi / log.length, lastSeason: true });
 }
 
 // Live score refresh (cheap: one request).

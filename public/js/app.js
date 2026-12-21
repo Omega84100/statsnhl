@@ -16,7 +16,7 @@ const state = {
   date: new URLSearchParams(location.search).get('date') || nyDate(),
   night: null, error: null, market: 'point', sort: 'point', q: '', team: '',
   odds: new Map(), // gameId -> { enabled, players }
-  rink: null, rinkGame: null, rinkMode: 'lineup', newsTeam: '', unit: 'L1', dfoLoaded: new Set(),
+  rink: null, rinkGame: null, rinkKey: null, rinkMode: 'lineup', side: 'away', newsTeam: '', unit: 'L1', dfoLoaded: new Set(),
 };
 
 // ---------------- Slip (saved on this device only) ----------------
@@ -237,13 +237,14 @@ function viewMethod() {
 }
 
 function lineupBlock(t) {
-  const row = (ps) => ps.map((p) => `<button class="lu" data-player="${p.id}">${face(p, 'mini')}<span>${esc(p.short)}</span><em>${mmss(p.toi)}</em></button>`).join('');
+  const nm = (p) => { const i = p.short.indexOf(' '); return i > 0 ? `<i class="ini">${esc(p.short.slice(0, i + 1))}</i>${esc(p.short.slice(i + 1))}` : esc(p.short); };
+  const row = (ps) => ps.map((p) => `<button class="lu" data-player="${p.id}">${face(p, 'mini')}<span>${nm(p)}</span><em>${mmss(p.toi)}</em></button>`).join('');
   const sel = (u) => (state.unit === u ? ' sel' : '');
   return `<div class="lineup" style="--tc:${t.color}"><h3>${logo(t, 28)} ${esc(t.short)}</h3>
     ${t.lines.lines.map((l, i) => `<div class="lu-row${sel('L' + (i + 1))}"><button class="unit-tag" data-unit="L${i + 1}" aria-label="Voir le trio ${i + 1} sur la glace">L${i + 1}</button>${row(l)}</div>`).join('')}
     ${t.lines.pairs.map((l, i) => `<div class="lu-row${sel('L' + (i + 1))}"><button class="unit-tag" data-unit="L${i + 1}" aria-label="Voir la paire ${i + 1} sur la glace">D${i + 1}</button>${row(l)}</div>`).join('')}
     ${(t.pp || []).map((l, i) => `<div class="lu-row${sel('PP' + (i + 1))}"><button class="unit-tag pp" data-unit="PP${i + 1}" aria-label="Voir l’avantage numérique ${i + 1}">PP${i + 1}</button>${row(l)}</div>`).join('')}
-    <div class="lu-row"><span class="unit-tag g">G</span>${t.starter ? `<button class="lu" data-player="${t.starter.id}">${face(t.starter, 'mini')}<span>${esc(t.starter.short)}</span><em>${t.starter.rating}/100</em></button>` : '—'}</div>
+    <div class="lu-row"><span class="unit-tag g">G</span>${t.starter ? `<button class="lu" data-player="${t.starter.id}">${face(t.starter, 'mini')}<span>${esc(t.starter.short)}</span><em>${t.starter.rating ?? '–'}/100</em></button>` : '—'}</div>
     ${t.injured?.length ? `<p class="fine inj">Blessés / absents : ${t.injured.map(esc).join(', ')}</p>` : ''}</div>`;
 }
 
@@ -268,6 +269,11 @@ function unitSlots(t, unit) {
   else { C = f.find((p) => p.posCode === 'C') || f[1]; const w = f.filter((p) => p !== C); LW = w.find((p) => p.posCode === 'L') || w[0]; RW = w.find((p) => p !== LW); }
   return { C, LW, RW, D1: d[0], D2: d[1], G: t.starter };
 }
+// Phones only (hidden on computers by the CSS): one team at a time instead of two long stacked lists.
+function teamSwitch(g) {
+  const b = (side) => { const t = g[side]; return `<button data-side="${side}" aria-pressed="${state.side === side}" style="--tc:${t.color}">${logo(t, 22)} ${esc(t.short)}</button>`; };
+  return `<div class="team-switch" role="group" aria-label="Choisir l’équipe">${b('away')}${b('home')}</div>`;
+}
 const UNIT_NAMES = { L1: '1re ligne', L2: '2e ligne', L3: '3e ligne', L4: '4e ligne', PP1: 'Avantage numérique 1', PP2: 'Avantage numérique 2' };
 function unitPanel(g) {
   const col = (t) => {
@@ -275,11 +281,11 @@ function unitPanel(g) {
     const order = [['LW', 'AG'], ['C', 'C'], ['RW', 'AD'], ['D1', 'D'], ['D2', 'D']];
     return `<div class="unit-col" style="--tc:${t.color}"><h3>${logo(t, 24)} ${esc(t.abbr)} <small>${t.linesSource === 'dailyfaceoff' ? 'Daily Faceoff' : 'estimation'}</small></h3>
       ${order.map(([k, lab]) => { const p = s[k]; if (!p) return ''; const pl = state.night.players.find((x) => x.id === p.id && x.gameId === g.id);
-        return `<button class="u-row" data-player="${p.id}">${face(p, 'mini')}<span><b>${esc(p.name)}</b><small>${esc(p.posLabel || lab)} · ${p.points} pts en ${p.gp} m.</small><span class="formline" data-form="${p.id}" data-opp="${esc(t === g.away ? g.home.abbr : g.away.abbr)}"></span></span>
+        return `<button class="u-row" data-player="${p.id}">${face(p, 'mini')}<span><b>${esc(p.name)}</b><small>${esc(p.posLabel || lab)} · ${p.points} pts en ${p.gp} m.${p.lastSeason ? ' (saison dernière)' : ''}</small><span class="formline" data-form="${p.id}" data-opp="${esc(t === g.away ? g.home.abbr : g.away.abbr)}"></span></span>
           <span class="u-stat"><b>${mmss(p.toi)}</b><small>glace / m.</small></span><span class="u-stat"><b>${pl ? pct(pl.probs.point) : '—'}</b><small>1+ point</small></span></button>`; }).join('')}
       ${s.G ? `<button class="u-row" data-player="${s.G.id}">${face(s.G, 'mini')}<span><b>${esc(s.G.name)}</b><small>Gardien · ${(s.G.savePct * 100 || 0).toFixed(1).replace('.', ',')} % d’arrêts</small></span><span class="u-stat"><b>${s.G.rating}</b><small>note /100</small></span></button>` : ''}</div>`;
   };
-  return `<div class="unit-panel">${col(g.away)}${col(g.home)}</div>`;
+  return `<div class="unit-panel" data-side="${state.side}">${col(g.away)}${col(g.home)}</div>`;
 }
 
 function viewMatch(id) {
@@ -307,10 +313,11 @@ function viewMatch(id) {
         </div></div>
       <div id="rink" class="rink"><p class="rink-hint">Fais glisser pour tourner, pince ou molette pour zoomer, touche un joueur pour sa fiche.</p></div>
       <p class="fine" id="rink-legend">${esc(UNIT_NAMES[state.unit])} sur la glace · lignes ${g.away.linesSource === 'dailyfaceoff' || g.home.linesSource === 'dailyfaceoff' ? 'pressenties par Daily Faceoff' : state.dfoLoaded.has(g.id) ? 'estimées au temps de glace (Daily Faceoff indisponible)' : 'en cours de chargement…'}</p>
+      ${teamSwitch(g)}
       <div id="unit-panel">${unitPanel(g)}</div>
     </section>
     <section><h2>Duel de gardiens</h2><div class="goalie-grid two">${goalieCard(g.away.starter, g.away, g.home)}${goalieCard(g.home.starter, g.home, g.away)}</div></section>
-    <section><h2>Compositions ${g.away.linesSource === 'dailyfaceoff' ? '<span class="src">Daily Faceoff</span>' : '<span class="src">estimées</span>'}</h2><div class="lineups">${lineupBlock(g.away)}${lineupBlock(g.home)}</div></section>
+    <section><h2>Compositions ${g.away.linesSource === 'dailyfaceoff' ? '<span class="src">Daily Faceoff</span>' : '<span class="src">estimées</span>'}</h2>${teamSwitch(g)}<div class="lineups" data-side="${state.side}">${lineupBlock(g.away)}${lineupBlock(g.home)}</div></section>
     <section><div class="sec-head"><h2>Paris joueurs</h2><span class="fine">${odds?.enabled ? (Object.keys(odds.players || {}).length ? 'Cotes US converties (−15 % sur le gain)' : odds.error || 'Pas encore de cotes pour ce match') : odds ? 'Cotes : ajoute ta clé The Odds API pour les voir' : 'Chargement des cotes…'}</span></div>
       <div class="table-wrap"><table class="ptable"><thead><tr><th>Joueur</th>${MARKETS.map((m) => `<th>${esc(m.label)}</th>`).join('')}</tr></thead><tbody>
       ${ps.map((p) => `<tr><td><button class="link" data-player="${p.id}">${face(p, 'mini')}${esc(p.name)}</button><small>${esc(p.team)} · ${esc(p.posLabel)}</small></td>
@@ -441,6 +448,21 @@ async function mountRink(g, { small = false, shiftX = 0 } = {}) {
   let mod;
   try { mod = await import('./rink3d.js'); } catch { el.insertAdjacentHTML('beforeend', '<p class="rink-hint">La 3D n’a pas pu se charger sur cet appareil.</p>'); return; }
   if (!el.isConnected) return;
+  const six = (t) => {
+    const sl = unitSlots(t, state.unit), out = {};
+    for (const [k, p] of Object.entries(sl)) if (p) out[k] = { ...p, headshot: proxied(p.headshot), label: `${p.short} · ${k === 'G' ? (p.rating ?? '–') + '/100' : mmss(p.toi)}` };
+    return out;
+  };
+  const teams = [{ side: -1, color: g.away.color, players: six(g.away) }, { side: 1, color: g.home.color, players: six(g.home) }];
+  const key = JSON.stringify(teams.map((t) => Object.entries(t.players).map(([k, p]) => k + p.id + p.label)));
+  // Same game on the new page: move the running arena over instead of rebuilding it
+  // (creating a WebGL scene is the most expensive thing the site does).
+  if (state.rink && state.rinkGame === g.id && state.rink.small === small) {
+    state.rink.attach(el);
+    if (state.rinkKey !== key) { state.rinkKey = key; await state.rink.setLineups(teams); }
+    if (!small && state.rinkMode === 'shots') await showShots(g);
+    return;
+  }
   if (state.rink) state.rink.dispose();
   try {
     state.rink = mod.createRink(el, { onPick: (p) => openPlayer(p.id), small, shiftX, autoRotateSpeed: small ? 0.6 : 0.35 });
@@ -449,22 +471,18 @@ async function mountRink(g, { small = false, shiftX = 0 } = {}) {
   state.rink.setColors(g.home.color, g.away.color);
   updateScoreboard(g);
   state.rink.setCenterLogo(proxied(g.home.logoLight));
-  const six = (t) => {
-    const sl = unitSlots(t, state.unit), out = {};
-    for (const [k, p] of Object.entries(sl)) if (p) out[k] = { ...p, headshot: proxied(p.headshot), label: `${p.short} · ${k === 'G' ? p.rating + '/100' : mmss(p.toi)}` };
-    return out;
-  };
-  await state.rink.setLineups([{ side: -1, color: g.away.color, players: six(g.away) }, { side: 1, color: g.home.color, players: six(g.home) }]);
+  state.rinkKey = key;
+  await state.rink.setLineups(teams);
   if (!small && state.rinkMode === 'shots') await showShots(g);
 }
 async function relineup(g) {
   if (!state.rink || state.rinkGame !== g.id) return;
   const six = (t) => {
     const sl = unitSlots(t, state.unit), out = {};
-    for (const [k, p] of Object.entries(sl)) if (p) out[k] = { ...p, headshot: proxied(p.headshot), label: `${p.short} · ${k === 'G' ? p.rating + '/100' : mmss(p.toi)}` };
+    for (const [k, p] of Object.entries(sl)) if (p) out[k] = { ...p, headshot: proxied(p.headshot), label: `${p.short} · ${k === 'G' ? (p.rating ?? '–') + '/100' : mmss(p.toi)}` };
     return out;
   };
-  state.rink.setShots([]);
+  state.rink.setShots([]); state.rinkKey = null;
   await state.rink.setLineups([{ side: -1, color: g.away.color, players: six(g.away) }, { side: 1, color: g.home.color, players: six(g.home) }]);
 }
 async function ensureDfo(g) {
@@ -532,7 +550,9 @@ function render() {
   const view = $('#view');
   if (state.error && !state.night) { view.innerHTML = `<div class="error"><h2>Données indisponibles</h2><p>${esc(state.error)}</p><button class="primary" id="retry">Réessayer</button></div>`; return; }
   if (!state.night) { view.innerHTML = '<div class="loading"><span class="puck"></span>Chargement des données NHL…</div>'; return; }
-  if (state.rink) { state.rink.dispose(); state.rink = null; state.rinkGame = null; }
+  // Keep the 3D arena alive if the new page shows the same game (it is moved, not rebuilt).
+  const wantRink = r.name === 'match' ? r.id : r.name === '' && state.night.games.length ? featuredGame()?.id : null;
+  if (state.rink && (wantRink == null || wantRink !== state.rinkGame)) { state.rink.dispose(); state.rink = null; state.rinkGame = null; }
   const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : viewHome();
   view.innerHTML = html;
   if (r.name === '' && state.night.games.length) mountRink(featuredGame(), { small: true, shiftX: 0.2 });
@@ -602,6 +622,14 @@ document.addEventListener('click', (e) => {
   const nw = e.target.closest('[data-news]'); if (nw) { state.newsTeam = nw.dataset.news; document.querySelectorAll('[data-news]').forEach((b) => b.setAttribute('aria-selected', String(b === nw))); fillArticles(); return; }
   const mk = e.target.closest('[data-market]'); if (mk) { state.market = mk.dataset.market; render(); return; }
   const so = e.target.closest('[data-sort]'); if (so) { state.sort = so.dataset.sort; render(); return; }
+  const sd = e.target.closest('.team-switch [data-side]');
+  if (sd) {
+    state.side = sd.dataset.side;
+    document.querySelectorAll('.team-switch [data-side]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.side === state.side)));
+    document.querySelectorAll('.unit-panel, .lineups').forEach((x) => { x.dataset.side = state.side; });
+    fillForms();
+    return;
+  }
   const rk = e.target.closest('[data-rink]');
   if (rk && !rk.disabled) {
     state.rinkMode = rk.dataset.rink;
