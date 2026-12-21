@@ -281,6 +281,10 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
 
   function resize() {
     const w = container.clientWidth, h = container.clientHeight;
+    // A detached or hidden container measures 0: resizing then would turn the camera
+    // position into NaN for good (blank arena), so wait for a real size.
+    if (!w || !h) return;
+    if (!Number.isFinite(camera.position.x + camera.position.y + camera.position.z) || camera.position.lengthSq() === 0) camera.position.set(0, 110, 120);
     renderer.setSize(w, h, false);
     renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
     camera.aspect = w / h;
