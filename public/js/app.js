@@ -197,6 +197,34 @@ function forecastSection(g) {
     <p class="fine">Calculé avec les buts marqués et encaissés des deux équipes, les gardiens partants probables, l’avantage de la glace et la fatigue (2e match en 2 soirs).</p></section>`;
 }
 
+// ---------------- Analyse IA (prompt pré-rempli à coller dans Claude) ----------------
+function aiBox() {
+  const prof = localStorage.getItem('statsnhl-profile') || 'Équilibré', st = localStorage.getItem('statsnhl-unit') || '10 €';
+  return `<section class="ai-box"><div><h2>Analyse IA</h2><p class="fine">Copie ton protocole d’analyse complet, déjà rempli avec les données du site (gardiens, fatigue, lignes, unités spéciales, pronostic, cotes). Colle-le dans Claude pour l’analyse +EV sur Betclic.</p></div>
+    <div class="ai-ctrl">
+      <label>Profil<select id="ai-profile">${['Conservateur', 'Équilibré', 'Agressif'].map((x) => `<option ${x === prof ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label>Unité<input id="ai-unit" value="${esc(st)}" aria-label="Unité de mise"></label>
+      <button class="primary" id="ai-copy">Copier le prompt</button>
+      <a class="ghost btn" id="ai-open" href="https://claude.ai/new" target="_blank" rel="noopener">Copier et ouvrir Claude ↗</a>
+    </div></section>`;
+}
+async function copyAnalysis() {
+  const r = route(); const g = state.night.games.find((x) => x.id === r.id); if (!g) return false;
+  const profile = $('#ai-profile')?.value || 'Équilibré', stake = $('#ai-unit')?.value || '';
+  try { localStorage.setItem('statsnhl-profile', profile); localStorage.setItem('statsnhl-unit', stake); } catch {}
+  const rr = await loadRightRail(g.id).catch(() => null);
+  const raw = state.odds.get(g.id)?.players || {}, odds = {};
+  for (const [k, o] of Object.entries(raw)) odds[k] = Object.fromEntries(MARKETS.map((m) => [m.id, frenchOdds(o[m.id])]));
+  const players = state.night.players.filter((p) => p.gameId === g.id).map((p) => ({ ...p, key: normName(p.name) }));
+  const when = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).format(new Date(g.start));
+  const { analysisPrompt } = await import('./prompt.js');
+  const text = analysisPrompt({ g, rr, pred: predict(g), players, odds, profile, stake, when });
+  try { await navigator.clipboard.writeText(text); } catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  return true;
+}
+
 function homeGames() {
   const n = state.night;
   return n.games.map((g) => `
@@ -572,6 +600,7 @@ function viewMatch(id) {
       </div>
     </section>
     ${isDone(g.state) ? '' : forecastSection(g)}
+    ${isDone(g.state) ? '' : aiBox()}
     <section id="ctx" class="ctx" style="--a:${g.away.color};--h:${g.home.color}"><div class="loading small"><span class="puck"></span>Chargement du contexte…</div></section>
     <section class="rink-wrap">
       <div class="rink-bar"><h2>Le stade en 3D</h2>
@@ -933,6 +962,8 @@ document.addEventListener('click', (e) => {
   const nw = e.target.closest('[data-news]'); if (nw) { state.newsTeam = nw.dataset.news; document.querySelectorAll('[data-news]').forEach((b) => b.setAttribute('aria-selected', String(b === nw))); fillArticles(); return; }
   const mk = e.target.closest('[data-market]'); if (mk) { state.market = mk.dataset.market; render(); return; }
   const so = e.target.closest('[data-sort]'); if (so) { state.sort = so.dataset.sort; render(); return; }
+  if (e.target.closest('#ai-copy')) { copyAnalysis().then((ok) => ok && toast('Prompt copié : colle-le dans Claude (Ctrl+V)', 4000)); return; }
+  if (e.target.closest('#ai-open')) { copyAnalysis().then((ok) => ok && toast('Prompt copié : colle-le dans la conversation Claude (Ctrl+V)', 5000)); return; }
   const ct = e.target.closest('[data-combo]');
   if (ct) {
     state.comboT = +ct.dataset.combo;
