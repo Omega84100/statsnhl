@@ -1,4 +1,4 @@
-import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak } from './data.js';
+import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak, loadTeam, teamColor } from './data.js';
 import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav, exportCode, importCode } from './tracker.js';
 import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo } from './model.js';
 
@@ -238,7 +238,7 @@ function viewTracker() {
       <div><small>Sélections réussies</small><b>${S.legsN ? Math.round((S.legsWon / S.legsN) * 100) + ' %' : '—'}</b></div>
     </section>
     ${S.byMarket.length ? `<section><h2>Le modèle face à la réalité</h2><div class="calib">${S.byMarket.map((m) => `<div><b>${esc(m.label)}</b><span>${m.won} réussis sur ${m.n}</span><span class="fine">le modèle en attendait ${m.expected.toFixed(1).replace('.', ',')}</span></div>`).join('')}</div></section>` : ''}
-    <section class="notif-box">${ICON.bell}<div><b>Alertes but</b><p class="fine">Une notification quand un joueur de tes paris en cours ou de tes favoris marque ou fait une passe (quand le site est ouvert, même en arrière-plan).</p></div>
+    <section class="notif-box">${ICON.bell}<div><b>Alertes</b><p class="fine">Une notification 15 min avant un match où tu as un pari ou un favori, et quand un de ces joueurs marque ou fait une passe (quand le site est ouvert, même en arrière-plan).</p></div>
       ${notif === 'granted' ? '<span class="badge pos">Activées</span>' : notif === 'denied' ? '<span class="fine">Bloquées dans le navigateur</span>' : notif === 'unsupported' ? '<span class="fine">Pas dispo ici</span>' : '<button class="primary" id="notif-on">Activer</button>'}</section>
     <section class="notif-box">${ICON.share}<div><b>Transférer vers mon autre appareil</b><p class="fine">Crée un lien avec tes paris et tes favoris. Ouvre-le sur ton téléphone (ou ton PC) : tout est ajouté, sans compte et sans doublon.</p></div>
       <button class="ghost" id="export-btn">Créer le lien</button></section>
@@ -354,6 +354,39 @@ async function fillPicksExtras() {
       <button class="add ${inSlip(p.id, 'point') ? 'on' : ''}" data-add="${p.id}" data-m="point" aria-label="Ajouter 1+ point au combiné">${addIcon(inSlip(p.id, 'point'))}</button></li>`).join('')}</ul>` : '<p class="empty">Aucune série de 3 matchs ou plus ce soir.</p>';
 }
 
+// ---------------- Page équipe ----------------
+const teamPlayers = new Map(); // players seen on team pages (may not play tonight)
+function viewTeam(abbr) {
+  const r = (state.night.standings || []).find((x) => x.abbr === abbr);
+  const g = state.night.games.find((x) => x.away.abbr === abbr || x.home.abbr === abbr);
+  return `<section class="team-head" style="--tc:${teamColor(abbr)}">
+      <a class="back" href="#/classement">← Classement</a>
+      <div class="th-row"><img class="logo" src="${esc(r?.logo || `https://assets.nhle.com/logos/nhl/svg/${abbr}_dark.svg`)}" alt="" width="96" height="96">
+        <div><h1 class="h1s">${esc(r?.name || abbr)}</h1>
+        ${r ? `<p class="lead">${r.w}-${r.l}-${r.otl} · <b>${r.pts} pts</b> · ${r.confRank ?? r.rank}e de sa conférence · 10 derniers ${esc(r.l10)}${r.streak ? ' · série ' + esc(r.streak) : ''}</p>` : ''}
+        ${g ? `<a class="feature-mini" href="#/match/${g.id}">Ce soir : ${esc(g.away.abbr)} @ ${esc(g.home.abbr)} →</a>` : ''}</div></div>
+    </section>
+    <div id="team-body"><div class="loading small"><span class="puck"></span>Chargement de l’équipe…</div></div>`;
+}
+async function fillTeam(abbr) {
+  const d = await loadTeam(abbr).catch(() => null);
+  const el = $('#team-body'); if (!el || route().team !== abbr) return;
+  if (!d) { el.innerHTML = '<p class="empty">Équipe indisponible pour le moment.</p>'; return; }
+  const day = (iso) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Paris' }).format(new Date(iso));
+  const sk = [...d.skaters].sort((a, b) => b.points - a.points || b.goals - a.goals);
+  const favs = loadFavs();
+  for (const p of [...d.skaters, ...d.goalies]) teamPlayers.set(p.id, p);
+  el.innerHTML = `${d.games.length ? `<section><h2>Cette semaine</h2><div class="week">${d.games.map((g) => { const home = g.home.abbr === abbr, opp = home ? g.away.abbr : g.home.abbr, done = isDone(g.state);
+      const res = done ? ((home ? g.home.score > g.away.score : g.away.score > g.home.score) ? 'V' : 'D') : '';
+      return `<a class="wk ${res === 'V' ? 'w' : res === 'D' ? 'l' : ''}" href="#/match/${g.id}"><small>${esc(day(g.start))}</small><b>${home ? 'vs' : '@'} ${esc(opp)}</b><span>${done ? `${res} ${g.away.score}-${g.home.score}` : isLive(g.state) ? 'en direct' : esc(parisTime(g.start))}</span></a>`; }).join('')}</div></section>` : ''}
+    <section><h2>Joueurs</h2><div class="table-wrap"><table class="ptable"><thead><tr><th>Joueur</th><th class="num">MJ</th><th class="num">B</th><th class="num">A</th><th class="num">Pts</th><th class="num">Pts/m</th><th class="num">Tirs</th><th class="num">Glace</th></tr></thead><tbody>
+      ${sk.map((p) => `<tr><td><button class="link" data-player="${p.id}">${face({ ...p, headshot: p.headshot }, 'mini')}${favs[p.id] ? `<span class="fav-dot" title="Favori">${ICON.star}</span>` : ''}${esc(p.name)}</button><small>${esc(p.posLabel)}</small></td>
+        <td class="num">${p.gp}</td><td class="num">${p.goals}</td><td class="num">${p.assists}</td><td class="num"><b>${p.points}</b></td><td class="num">${(p.points / Math.max(p.gp, 1)).toFixed(2).replace('.', ',')}</td><td class="num">${p.shots}</td><td class="num">${mmss(p.toi)}</td></tr>`).join('')}
+    </tbody></table></div></section>
+    <section><h2>Gardiens</h2><div class="goalie-grid">${d.goalies.sort((a, b) => b.starts - a.starts).map((x) => goalieCard(x, { abbr, color: teamColor(abbr), b2b: false }, null)).join('')}</div></section>`;
+  runTickers();
+}
+
 // ---------------- Classement ----------------
 function viewStandings() {
   const rows = state.night.standings || [];
@@ -364,7 +397,7 @@ function viewStandings() {
   const table = (list) => `<table class="ptable stand"><thead><tr><th>#</th><th>Équipe</th><th class="num">MJ</th><th class="num">V-D-DP</th><th class="num">Pts</th><th class="num hide-m">%</th><th class="num">Diff</th><th class="num hide-m">10 der.</th><th class="num hide-m">Série</th></tr></thead><tbody>
     ${list.map((r, i) => { const g = tonight.get(r.abbr); const inPo = r.wc === 0 || (r.wc > 0 && r.wc <= 2) || (r.wc == null && i < 8); const diff = (r.gf || 0) - (r.ga || 0);
       return `<tr class="${inPo ? '' : 'out'} ${i === 7 ? 'cut' : ''}"><td class="num">${i + 1}</td>
-        <td><span class="st-team"><img class="logo" src="${esc(r.logo)}" alt="" width="26" height="26" loading="lazy"><b>${esc(r.abbr)}</b><span class="hide-m">${esc(r.name)}</span>${g ? `<a class="tonight" href="#/match/${g.id}">ce soir</a>` : ''}</span></td>
+        <td><span class="st-team"><img class="logo" src="${esc(r.logo)}" alt="" width="26" height="26" loading="lazy"><a class="st-link" href="#/equipe/${esc(r.abbr)}"><b>${esc(r.abbr)}</b><span class="hide-m">${esc(r.name)}</span></a>${g ? `<a class="tonight" href="#/match/${g.id}">ce soir</a>` : ''}</span></td>
         <td class="num">${r.gp}</td><td class="num">${r.w}-${r.l}-${r.otl}</td><td class="num"><b>${r.pts}</b></td><td class="num hide-m">${Math.round((r.ptsPct || 0) * 1000) / 10}</td>
         <td class="num ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}">${diff > 0 ? '+' : ''}${diff}</td><td class="num hide-m">${esc(r.l10)}</td><td class="num hide-m">${esc(r.streak)}</td></tr>`; }).join('')}
     </tbody></table>`;
@@ -485,9 +518,9 @@ function viewMatch(id) {
       <a class="back" href="#/">← Tous les matchs</a>
       ${isDone(g.state) || isLive(g.state) ? `<a class="nhl-link" href="https://www.nhl.com/gamecenter/${g.id}" target="_blank" rel="noopener">${isDone(g.state) ? 'Résumé vidéo et buts' : 'Suivre en direct'} sur NHL.com ↗</a>` : ''}
       <div class="mh">
-        <div class="mh-team">${logo(g.away, 84)}<h2>${esc(g.away.name)}</h2><small>${esc(st(g.away))}</small></div>
+        <div class="mh-team">${logo(g.away, 84)}<h2><a class="st-link" href="#/equipe/${esc(g.away.abbr)}">${esc(g.away.name)}</a></h2><small>${esc(st(g.away))}</small></div>
         <div class="mh-mid"><div id="mh-score">${scoreOrVs(g)}</div><div class="g-status" id="mh-status">${gameStatus(g)}</div><small>${esc(g.venue)}</small></div>
-        <div class="mh-team">${logo(g.home, 84)}<h2>${esc(g.home.name)}</h2><small>${esc(st(g.home))}</small></div>
+        <div class="mh-team">${logo(g.home, 84)}<h2><a class="st-link" href="#/equipe/${esc(g.home.abbr)}">${esc(g.home.name)}</a></h2><small>${esc(st(g.home))}</small></div>
       </div>
     </section>
     <section id="ctx" class="ctx" style="--a:${g.away.color};--h:${g.home.color}"><div class="loading small"><span class="puck"></span>Chargement du contexte…</div></section>
@@ -701,6 +734,18 @@ async function openPlayer(id) {
     $('#player-body').innerHTML = goalieCard(goalie, goalie.t, null);
     dlg.showModal(); return;
   }
+  if (!p && teamPlayers.has(id)) {
+    // Not playing tonight: season line, favourite star and last 10 games.
+    const q = teamPlayers.get(id), fav = !!loadFavs()[id];
+    $('#player-title').textContent = q.name;
+    $('#player-body').innerHTML = `<button class="fav-btn ${fav ? 'on' : ''}" data-fav="${id}" data-name="${esc(q.name)}" aria-pressed="${fav}">${ICON.star}<span>${fav ? 'Dans mes favoris' : 'Ajouter à mes favoris'}</span></button>
+      <div class="ps-head">${face(q, 'big')}<div><small>${esc(q.team)}${q.posLabel ? ' · ' + esc(q.posLabel) : ''} · ne joue pas ce soir</small>
+      <p>${q.gp} matchs${q.savePct != null ? ` · ${(q.savePct * 100).toFixed(1).replace('.', ',')} % d’arrêts · note ${q.rating ?? '–'}/100` : ` · ${q.goals} buts · ${q.assists} passes · ${q.points} pts · ${q.shots} tirs · ${mmss(q.toi)} de glace`}</p></div></div>
+      ${q.savePct != null ? '' : '<h3>10 derniers matchs</h3><div id="pchart" class="pchart">Chargement…</div>'}`;
+    dlg.showModal();
+    if (q.savePct == null) { const f = await loadForm(id, '', state.date).catch(() => null); if ($('#pchart')) $('#pchart').innerHTML = sparkBars(f?.last10 || []); }
+    return;
+  }
   if (!p) return;
   const odds = state.odds.get(p.gameId)?.players?.[normName(p.name)] || {};
   $('#player-title').textContent = p.name;
@@ -749,7 +794,8 @@ function sparkBars(log) {
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const m = h.match(/^match\/(\d+)/);
-  return m ? { name: 'match', id: +m[1] } : { name: h || '' };
+  const t = h.match(/^equipe\/([A-Z]{3})$/);
+  return m ? { name: 'match', id: +m[1] } : t ? { name: 'equipe', team: t[1] } : { name: h || '' };
 }
 
 function render() {
@@ -766,12 +812,13 @@ function render() {
   // Keep the 3D arena alive if the new page shows the same game (it is moved, not rebuilt).
   const wantRink = r.name === 'match' ? r.id : r.name === '' && state.night.games.length ? featuredGame()?.id : null;
   if (state.rink && (wantRink == null || wantRink !== state.rinkGame)) { state.rink.dispose(); state.rink = null; state.rinkGame = null; }
-  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : r.name === 'suivi' ? viewTracker() : r.name === 'classement' ? viewStandings() : viewHome();
+  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : r.name === 'suivi' ? viewTracker() : r.name === 'classement' ? viewStandings() : r.name === 'equipe' ? viewTeam(r.team) : viewHome();
   view.innerHTML = html;
   if (r.name === '' && state.night.games.length) mountRink(featuredGame(), { small: true, shiftX: 0.2 });
   if (r.name === 'articles') fillArticles();
   if (r.name === 'suivi') settleTickets(true);
   if (r.name === 'paris') fillPicksExtras();
+  if (r.name === 'equipe') fillTeam(r.team);
   runTickers();
   fillForms();
   if (r.name === 'match') {
@@ -962,6 +1009,29 @@ async function updateLive() {
   tickFresh();
 }
 
+// ---------------- Reminder 15 min before a game with one of my players ----------------
+const reminded = new Set();
+function notify(title, body, tag) {
+  navigator.vibrate?.([120, 60, 120]);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try { new Notification(title, { body, icon: '/icons/icon-192.png', tag }); } catch { navigator.serviceWorker?.ready.then((r) => r.showNotification(title, { body, icon: '/icons/icon-192.png', tag })); }
+}
+function checkKickoffs() {
+  const n = state.night; if (!n || n.date !== nyDate()) return;
+  const favs = loadFavs(), legs = loadTickets().filter((t) => t.status === 'pending').flatMap((t) => t.legs);
+  for (const g of n.games) {
+    const min = (Date.parse(g.start) - Date.now()) / 60000;
+    if (min <= 0 || min > 15 || reminded.has(g.id) || isLive(g.state) || isDone(g.state)) continue;
+    const mine = [...new Set([...legs.filter((l) => l.gameId === g.id).map((l) => l.name), ...n.players.filter((p) => p.gameId === g.id && favs[p.id]).map((p) => p.name)])];
+    if (!mine.length) continue;
+    reminded.add(g.id);
+    const msg = `${g.away.abbr} @ ${g.home.abbr} commence dans ${Math.round(min)} min`;
+    toast(`${msg} · ${mine.slice(0, 3).join(', ')}`, 6000);
+    notify(msg, `Tes joueurs : ${mine.join(', ')}`, 'ko' + g.id);
+  }
+}
+setInterval(checkKickoffs, 60000);
+
 // ---------------- Live goal alerts ----------------
 const seenGoals = new Set();
 const goalKey = (gid, x) => `${gid}:${x.period ?? x.periodDescriptor?.number}:${x.timeInPeriod}:${x.playerId}`;
@@ -981,10 +1051,7 @@ function checkGoals(n, live) {
       const mine = watch.has(x.playerId) ? `${who} a marqué !` : helper ? `${txtv(helper.name) || 'Ton joueur'} fait une passe sur le but de ${who} !` : null;
       toast(mine ? `${mine} ${score}` : `But ${team} : ${who} · ${score}`, mine ? 6000 : 3500);
       if (mine) {
-        navigator.vibrate?.([120, 60, 120]);
-        if ('Notification' in window && Notification.permission === 'granted') {
-          try { new Notification('BUT ! ' + mine, { body: score, icon: '/icons/icon-192.png', tag: k }); } catch { navigator.serviceWorker?.ready.then((r) => r.showNotification('BUT ! ' + mine, { body: score, icon: '/icons/icon-192.png', tag: k })); }
-        }
+        notify('BUT ! ' + mine, score, k);
       }
     }
   }

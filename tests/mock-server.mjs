@@ -47,6 +47,7 @@ const mockGoals = () => {
   const g = (k, t, abbr, sc) => ({ period: 2, timeInPeriod: t, playerId: clubStats[abbr].skaters[k].playerId, name: { default: clubStats[abbr].skaters[k].lastName.default }, teamAbbrev: { default: abbr }, awayScore: sc[0], homeScore: sc[1], assists: [{ playerId: clubStats[abbr].skaters[k + 1].playerId, name: { default: clubStats[abbr].skaters[k + 1].lastName.default } }] });
   return [g(0, '03:10', 'TOR', [2, 3]), ...(Date.now() - T0 > 20000 ? [g(1, '12:00', 'TOR', [2, 4])] : [])];
 };
+const shiftDateMock = (iso, d) => { const x = new Date(iso + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + d); return x.toISOString().slice(0, 10); };
 const nhl = (p) => {
   if (p.startsWith('schedule/')) return { gameWeek: [{ date: today, games }] };
   if (p.startsWith('score/')) return p.endsWith(today) ? { games: [{ ...games[0], awayTeam: { ...games[0].awayTeam, score: 2, sog: 18 }, homeTeam: { ...games[0].homeTeam, score: 3, sog: 21 }, periodDescriptor: { number: 2, periodType: 'REG' }, clock: { timeRemaining: '07:42', inIntermission: false }, goals: mockGoals() }, games[1]] } : { games: [{ awayTeam: { abbrev: 'EDM' }, homeTeam: { abbrev: 'CAR' } }] };
@@ -54,6 +55,7 @@ const nhl = (p) => {
   let m;
   if ((m = p.match(/^club-stats\/(\w+)\/now$/))) return clubStats[m[1]];
   if ((m = p.match(/^roster\/(\w+)\/current$/))) return rosters[m[1]];
+  if ((m = p.match(/^club-schedule\/(\w+)\/week\/now$/))) return { games: [0, 1, 2, 3].map((k) => ({ id: 2026020290 + k, startTimeUTC: `${shiftDateMock(today, k - 1)}T23:00:00Z`, gameState: k === 0 ? 'OFF' : 'FUT', awayTeam: { abbrev: k % 2 ? m[1] : 'BOS', score: k === 0 ? 2 : undefined }, homeTeam: { abbrev: k % 2 ? 'NYR' : m[1], score: k === 0 ? 4 : undefined } })) };
   if (p.endsWith('/boxscore')) {
     const line = (abbr) => clubStats[abbr].skaters.map((x, k) => ({ playerId: x.playerId, name: x.lastName, goals: k % 4 === 0 ? 1 : 0, assists: k % 3 === 0 ? 1 : 0, points: (k % 4 === 0 ? 1 : 0) + (k % 3 === 0 ? 1 : 0), sog: k % 5 }));
     const [a, h] = p.includes('2026020300') ? ['MTL', 'TOR'] : ['EDM', 'VGK'];

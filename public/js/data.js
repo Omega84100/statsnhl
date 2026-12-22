@@ -223,6 +223,14 @@ async function lastSeasonInto(p, start) {
   Object.assign(p, { gp: log.length, goals: sum('goals'), assists: sum('assists'), points: sum('points'), shots: sum('shots'), ppg: sum('powerPlayGoals'), plusMinus: sum('plusMinus'), toi: toi / log.length, lastSeason: true });
 }
 
+// Team page: whole roster's season stats + this week's schedule.
+export async function loadTeam(abbr) {
+  const [stats, roster, week] = await Promise.all([tryGet(`club-stats/${abbr}/now`), tryGet(`roster/${abbr}/current`), tryGet(`club-schedule/${abbr}/week/now`)]);
+  const d = teamData(abbr, stats, roster);
+  const games = (week?.games || []).map((g) => ({ id: g.id, start: g.startTimeUTC, state: g.gameState, away: { abbr: g.awayTeam?.abbrev, score: g.awayTeam?.score }, home: { abbr: g.homeTeam?.abbrev, score: g.homeTeam?.score } }));
+  return { skaters: d.pool.skaters.filter((s) => s.gp > 0), goalies: d.pool.goalies.filter((g) => g.gp > 0), games };
+}
+
 // Live score refresh (cheap: one request).
 export async function loadScores(date) {
   const score = await tryGet(`score/${date}`);
