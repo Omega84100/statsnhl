@@ -1,5 +1,5 @@
 import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak } from './data.js';
-import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav } from './tracker.js';
+import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav, exportCode, importCode } from './tracker.js';
 import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo } from './model.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -222,7 +222,7 @@ const TRES = { won: ['Gagné', 'pos'], lost: ['Perdu', 'neg'], void: ['Rembours�
 function viewTracker() {
   const tickets = loadTickets(), S = summary(tickets);
   const notif = 'Notification' in window ? Notification.permission : 'unsupported';
-  const legRow = (l) => `<li class="leg ${l.result}"><span class="dot"></span><span><b>${esc(l.name)}</b><small>${esc(MK[l.market]?.label)} · ${esc(l.team)} ${l.home ? 'vs' : '@'} ${esc(l.opp)}${l.value != null ? ` · ${l.value} ${MK[l.market]?.stat === 'shots' ? 'tirs' : MK[l.market]?.stat === 'goals' ? 'but(s)' : MK[l.market]?.stat === 'assists' ? 'passe(s)' : 'pt(s)'}` : ''}</small></span><span class="num">${odds2(l.odds)}</span></li>`;
+  const legRow = (l) => `<li class="leg ${l.result}"><span class="dot"></span><span><b>${esc(l.name)}</b>${l.result === 'pending' && legWarn.get(`${l.gameId}:${l.id}`) ? ` <span class="tag bad">${esc(legWarn.get(`${l.gameId}:${l.id}`))}</span>` : ''}<small>${esc(MK[l.market]?.label)} · ${esc(l.team)} ${l.home ? 'vs' : '@'} ${esc(l.opp)}${l.value != null ? ` · ${l.value} ${MK[l.market]?.stat === 'shots' ? 'tirs' : MK[l.market]?.stat === 'goals' ? 'but(s)' : MK[l.market]?.stat === 'assists' ? 'passe(s)' : 'pt(s)'}` : ''}</small></span><span class="num">${odds2(l.odds)}</span></li>`;
   const card = (t) => { const [lab, tone] = TRES[t.status]; return `<article class="ticket ${t.status}">
       <header><span class="badge ${tone}">${lab}</span><small>${new Date(t.placed).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} · ${t.legs.length} sélection${t.legs.length > 1 ? 's' : ''}</small>
         <button class="icon-btn" data-delticket="${t.id}" aria-label="Supprimer ce pari">${ICON.x}</button></header>
@@ -240,7 +240,36 @@ function viewTracker() {
     ${S.byMarket.length ? `<section><h2>Le modèle face à la réalité</h2><div class="calib">${S.byMarket.map((m) => `<div><b>${esc(m.label)}</b><span>${m.won} réussis sur ${m.n}</span><span class="fine">le modèle en attendait ${m.expected.toFixed(1).replace('.', ',')}</span></div>`).join('')}</div></section>` : ''}
     <section class="notif-box">${ICON.bell}<div><b>Alertes but</b><p class="fine">Une notification quand un joueur de tes paris en cours ou de tes favoris marque ou fait une passe (quand le site est ouvert, même en arrière-plan).</p></div>
       ${notif === 'granted' ? '<span class="badge pos">Activées</span>' : notif === 'denied' ? '<span class="fine">Bloquées dans le navigateur</span>' : notif === 'unsupported' ? '<span class="fine">Pas dispo ici</span>' : '<button class="primary" id="notif-on">Activer</button>'}</section>
+    <section class="notif-box">${ICON.share}<div><b>Transférer vers mon autre appareil</b><p class="fine">Crée un lien avec tes paris et tes favoris. Ouvre-le sur ton téléphone (ou ton PC) : tout est ajouté, sans compte et sans doublon.</p></div>
+      <button class="ghost" id="export-btn">Créer le lien</button></section>
     <section>${tickets.length ? tickets.map(card).join('') : '<p class="empty">Aucun pari enregistré. Ouvre ton <b>Combiné</b> et appuie sur <b>Je l’ai joué</b>.</p>'}</section>`;
+}
+// Lineup check for pending legs: Daily Faceoff says the player is not dressed / injured.
+const legWarn = new Map();
+async function checkLineups() {
+  const n = state.night; if (!n) return;
+  const legs = loadTickets().filter((t) => t.status === 'pending').flatMap((t) => t.legs).filter((l) => l.result === 'pending');
+  const games = [...new Set(legs.map((l) => l.gameId))].map((id) => n.games.find((g) => g.id === id)).filter((g) => g && !isLive(g.state) && !isDone(g.state));
+  await Promise.all(games.map(async (g) => {
+    if (!state.dfoLoaded.has(g.id)) {
+      state.dfoLoaded.add(g.id);
+      const changed = await applyDailyFaceoff(g, n.leagueGa).catch(() => false);
+      if (changed) n.players = n.players.filter((p) => p.gameId !== g.id).concat(gamePlayers(g, n.leagueGa));
+    }
+  }));
+  let warned = 0;
+  for (const l of legs) {
+    const g = n.games.find((x) => x.id === l.gameId); if (!g) continue;
+    const t = l.home ? g.home : g.away;
+    if (t.linesSource !== 'dailyfaceoff') continue;
+    const dressed = new Set([...t.lines.lines, ...t.lines.pairs].flat().map((p) => p.id));
+    const hurt = (t.injured || []).some((nm) => normName(nm) === normName(l.name));
+    const msg = hurt ? 'blessé / absent' : !dressed.has(l.id) ? 'pas dans la compo prévue' : null;
+    const k = `${l.gameId}:${l.id}`;
+    if (msg && legWarn.get(k) !== msg) warned++;
+    if (msg) legWarn.set(k, msg); else legWarn.delete(k);
+  }
+  if (warned) { toast(`Attention : ${warned} joueur${warned > 1 ? 's' : ''} de tes paris ${warned > 1 ? 'ne sont' : 'n’est'} pas dans la compo prévue`, 6000); if (route().name === 'suivi') render(); }
 }
 let settling = 0;
 async function settleTickets(force = false) {
@@ -248,6 +277,7 @@ async function settleTickets(force = false) {
   settling = Date.now();
   const { changed } = await settleAll((id) => loadBoxscore(id));
   if (changed && route().name === 'suivi') render();
+  checkLineups();
 }
 
 function viewPicks() {
@@ -453,6 +483,7 @@ function viewMatch(id) {
   const odds = state.odds.get(id);
   return `<section class="match-head" style="--a:${g.away.color};--h:${g.home.color}">
       <a class="back" href="#/">← Tous les matchs</a>
+      ${isDone(g.state) || isLive(g.state) ? `<a class="nhl-link" href="https://www.nhl.com/gamecenter/${g.id}" target="_blank" rel="noopener">${isDone(g.state) ? 'Résumé vidéo et buts' : 'Suivre en direct'} sur NHL.com ↗</a>` : ''}
       <div class="mh">
         <div class="mh-team">${logo(g.away, 84)}<h2>${esc(g.away.name)}</h2><small>${esc(st(g.away))}</small></div>
         <div class="mh-mid"><div id="mh-score">${scoreOrVs(g)}</div><div class="g-status" id="mh-status">${gameStatus(g)}</div><small>${esc(g.venue)}</small></div>
@@ -723,6 +754,11 @@ function route() {
 
 function render() {
   const r = route();
+  if (r.name.startsWith('import/')) {
+    importCode(r.name.slice(7)).then((x) => toast(`${x.tickets} pari${x.tickets > 1 ? 's' : ''} et ${x.favs} favori${x.favs > 1 ? 's' : ''} importés`, 4000), () => toast('Lien de transfert invalide', 4000))
+      .finally(() => { location.replace('#/suivi'); });
+    return;
+  }
   document.querySelectorAll('.tabs a').forEach((a) => a.setAttribute('aria-current', a.dataset.route === r.name ? 'page' : 'false'));
   const view = $('#view');
   if (state.error && !state.night) { view.innerHTML = `<div class="error"><h2>Données indisponibles</h2><p>${esc(state.error)}</p><button class="primary" id="retry">Réessayer</button></div>`; return; }
@@ -822,6 +858,16 @@ document.addEventListener('click', (e) => {
   }
   const dt = e.target.closest('[data-delticket]');
   if (dt) { removeTicket(dt.dataset.delticket); render(); return; }
+  if (e.target.closest('#export-btn')) {
+    exportCode().then(async (code) => {
+      const url = `${location.origin}/#/import/${code}`;
+      try {
+        if (navigator.share) await navigator.share({ title: 'Mes paris NHL', text: 'Ouvre ce lien sur ton autre appareil pour y retrouver tes paris :', url });
+        else { await navigator.clipboard.writeText(url); toast('Lien copié : envoie-le toi (mail, WhatsApp…) et ouvre-le sur l’autre appareil', 5000); }
+      } catch { /* annulé */ }
+    });
+    return;
+  }
   if (e.target.closest('#notif-on')) { Notification.requestPermission().then(() => render()); return; }
   const sd = e.target.closest('.team-switch [data-side]');
   if (sd) {

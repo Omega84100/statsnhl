@@ -23,3 +23,19 @@ test('ticket status, odds and summary', () => {
   const S = summary([t, l]);
   assert.equal(S.staked, 20); assert.equal(S.back, 20); assert.equal(S.profit, 0); assert.equal(S.won, 1);
 });
+
+test('export / import round trip merges without duplicates', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  const T = await import('../public/js/tracker.js');
+  T.addTicket([{ id: 1, name: 'A', market: 'point', odds: 1.5, gameId: 9 }], 10);
+  T.toggleFav(7, 'B');
+  const code = await T.exportCode();
+  store.clear();
+  T.addTicket([{ id: 2, name: 'C', market: 'goal', odds: 3, gameId: 9 }], 5);
+  const r = await T.importCode(code);
+  assert.equal(r.tickets, 1);
+  assert.equal(T.loadTickets().length, 2);
+  assert.equal((await T.importCode(code)).tickets, 0);
+  assert.equal(T.loadFavs()[7], 'B');
+});

@@ -84,3 +84,25 @@ export function summary(tickets) {
 // Favourite players: { [id]: name }
 export const loadFavs = () => read(FAV, {});
 export function toggleFav(id, name) { const f = loadFavs(); if (f[id]) delete f[id]; else f[id] = name; write(FAV, f); return !!f[id]; }
+
+// ----- Transfer between devices with a link (no account, nothing stored on a server) -----
+const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function pipe(bytes, stream) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer()); }
+
+export async function exportCode() {
+  const raw = new TextEncoder().encode(JSON.stringify({ v: 1, t: loadTickets(), f: loadFavs() }));
+  if (typeof CompressionStream === 'function') return 'z' + b64u(await pipe(raw, new CompressionStream('deflate-raw')));
+  return 'j' + b64u(raw);
+}
+export async function importCode(code) {
+  const bytes = unb64u(code.slice(1));
+  const raw = code[0] === 'z' ? await pipe(bytes, new DecompressionStream('deflate-raw')) : bytes;
+  const data = JSON.parse(new TextDecoder().decode(raw));
+  const mine = loadTickets(), ids = new Set(mine.map((t) => t.id));
+  const added = (data.t || []).filter((t) => t?.id && Array.isArray(t.legs) && !ids.has(t.id));
+  saveTickets([...mine, ...added].sort((a, b) => String(b.placed).localeCompare(String(a.placed))));
+  const favs = { ...(data.f || {}), ...loadFavs() };
+  write(FAV, favs);
+  return { tickets: added.length, favs: Object.keys(data.f || {}).length };
+}

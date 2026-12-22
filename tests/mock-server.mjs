@@ -57,7 +57,8 @@ const nhl = (p) => {
   if (p.endsWith('/boxscore')) {
     const line = (abbr) => clubStats[abbr].skaters.map((x, k) => ({ playerId: x.playerId, name: x.lastName, goals: k % 4 === 0 ? 1 : 0, assists: k % 3 === 0 ? 1 : 0, points: (k % 4 === 0 ? 1 : 0) + (k % 3 === 0 ? 1 : 0), sog: k % 5 }));
     const [a, h] = p.includes('2026020300') ? ['MTL', 'TOR'] : ['EDM', 'VGK'];
-    return { gameState: p.includes('2026020300') ? 'OFF' : 'FUT', playerByGameStats: { awayTeam: { forwards: line(a).slice(0, 13), defense: line(a).slice(13) }, homeTeam: { forwards: line(h).slice(0, 13), defense: line(h).slice(13) } } };
+    if (!p.includes('2026020300')) return { gameState: 'FUT' };
+    return { gameState: 'OFF', playerByGameStats: { awayTeam: { forwards: line(a).slice(0, 13), defense: line(a).slice(13) }, homeTeam: { forwards: line(h).slice(0, 13), defense: line(h).slice(13) } } };
   }
   if (p.endsWith('/play-by-play')) {
     const plays = [];

@@ -394,3 +394,5 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
 .pchart text{font:600 9px 'DM Sans';fill:var(--ink3)}
 .pchart .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 6px;vertical-align:-1px}.lg.gold{background:var(--gold)}.lg.ice{background:var(--ice2)}
 .soon{color:var(--gold);font-weight:600}
+.nhl-link{float:right;font-size:13px;font-weight:600;color:var(--gold);text-decoration:none;padding:4px 0}
+.nhl-link:hover{text-decoration:underline}
