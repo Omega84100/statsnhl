@@ -1,9 +1,14 @@
-import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers } from './data.js';
+import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore } from './data.js';
+import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav } from './tracker.js';
 import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel } from './model.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const SVG = (d) => `<svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const ICON = { x: SVG('<path d="M18 6L6 18M6 6l12 12"/>'), plus: SVG('<path d="M12 5v14M5 12h14"/>'), check: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>') };
+const ICON = { x: SVG('<path d="M18 6L6 18M6 6l12 12"/>'), plus: SVG('<path d="M12 5v14M5 12h14"/>'), check: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  star: SVG('<path d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z"/>'),
+  share: SVG('<path d="M4 12v7a1 1 0 001 1h14a1 1 0 001-1v-7M12 3v12M7.5 7.5L12 3l4.5 4.5"/>'),
+  bell: SVG('<path d="M6 9a6 6 0 1112 0c0 5 2 6.5 2 6.5H4S6 14 6 9zM10 19.5a2 2 0 004 0"/>') };
+const euro = (v) => (v || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const addIcon = (on) => (on ? ICON.check : ICON.plus);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const parisTime = (iso) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
@@ -52,7 +57,12 @@ function renderSlip() {
     <label class="stake">Mise (€)<input id="stake" inputmode="decimal" value="${stake}"></label>
     <p class="gain">Gain possible : <b>${(stake * oddsTot).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })}</b></p>
     <p class="fine">Les joueurs d’un même match sont liés : la vraie chance d’un combiné sur le même match est un peu différente. Valeur positive = la cote paie plus que ce que le modèle estime.</p>
-    <button class="ghost" id="slip-clear">Vider le combiné</button>`;
+    <div class="slip-actions">
+      <button class="primary" id="slip-play">${ICON.check} Je l’ai joué</button>
+      <button class="ghost" id="slip-share">${ICON.share} Partager</button>
+      <button class="ghost" id="slip-clear">Vider</button>
+    </div>
+    <p class="fine">« Je l’ai joué » l’ajoute à <a href="#/suivi" data-close>Mes paris</a> : il sera validé tout seul à la fin des matchs.</p>`;
 }
 $('#slip-body').addEventListener('change', (e) => {
   if (e.target.dataset.i != null) { const v = parseFloat(e.target.value.replace(',', '.')); if (v > 1) slip[+e.target.dataset.i].odds = v; saveSlip(); renderSlip(); }
@@ -61,16 +71,33 @@ $('#slip-body').addEventListener('change', (e) => {
 $('#slip-body').addEventListener('click', (e) => {
   const d = e.target.closest('[data-del]'); if (d) { slip.splice(+d.dataset.del, 1); saveSlip(); renderSlip(); }
   if (e.target.id === 'slip-clear') { slip = []; saveSlip(); renderSlip(); }
+  const play = e.target.closest('#slip-play');
+  if (play) {
+    const stake = +(localStorage.getItem('statsnhl-stake') || 10);
+    addTicket(slip, stake); slip = []; saveSlip();
+    $('#slip').close(); toast('Combiné enregistré dans Mes paris');
+    if (route().name === 'suivi') render(); else location.hash = '#/suivi';
+  }
+  if (e.target.closest('#slip-share')) shareSlip();
 });
+async function shareSlip() {
+  const tot = slip.reduce((a, s) => a * (s.odds || 1), 1);
+  const text = `Mon combiné NHL (cote ${odds2(tot)}) :\n${slip.map((s) => `• ${s.name} (${s.team}) · ${MK[s.market]?.label} · cote ${odds2(s.odds)} · modèle ${pct(s.prob)}`).join('\n')}`;
+  const url = location.origin + '/#/paris';
+  try {
+    if (navigator.share) await navigator.share({ title: 'Mon combiné NHL', text, url });
+    else { await navigator.clipboard.writeText(text + '\n' + url); toast('Combiné copié, colle-le à tes potes'); }
+  } catch { /* partage annulé */ }
+}
 $('#slip-btn').onclick = () => { renderSlip(); $('#slip').showModal(); };
 document.querySelectorAll('dialog').forEach((d) => {
   d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) d.close(); });
 });
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 1600) {
   let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
-  t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+  t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms);
 }
 
 // ---------------- Small building blocks ----------------
@@ -171,8 +198,50 @@ function viewHome() {
       </div>
     </section>
     <section class="games" id="home-games">${homeGames()}</section>
+    ${favSection()}
     <section><div class="sec-head"><h2>Les plus probables ce soir</h2><a class="more" href="#/paris">Tous les paris →</a></div>
       <div class="grid">${best.map((p, i) => pickCard(p, 'point', i + 1)).join('')}</div></section>`;
+}
+
+function favSection() {
+  const favs = loadFavs();
+  const mine = state.night.players.filter((p) => favs[p.id]).sort((a, b) => b.probs.point - a.probs.point);
+  if (!mine.length) return Object.keys(favs).length ? `<section><div class="sec-head"><h2>Mes joueurs ce soir</h2></div><p class="fine">Aucun de tes favoris ne joue ce soir.</p></section>` : '';
+  return `<section><div class="sec-head"><h2>Mes joueurs ce soir</h2><span class="more">${mine.length} favori${mine.length > 1 ? 's' : ''}</span></div>
+    <div class="grid">${mine.map((p, i) => pickCard(p, 'point', i + 1)).join('')}</div></section>`;
+}
+
+// ---------------- Mes paris ----------------
+const TRES = { won: ['Gagné', 'pos'], lost: ['Perdu', 'neg'], void: ['Remboursé', 'mid'], pending: ['En cours', 'mid'] };
+function viewTracker() {
+  const tickets = loadTickets(), S = summary(tickets);
+  const notif = 'Notification' in window ? Notification.permission : 'unsupported';
+  const legRow = (l) => `<li class="leg ${l.result}"><span class="dot"></span><span><b>${esc(l.name)}</b><small>${esc(MK[l.market]?.label)} · ${esc(l.team)} ${l.home ? 'vs' : '@'} ${esc(l.opp)}${l.value != null ? ` · ${l.value} ${MK[l.market]?.stat === 'shots' ? 'tirs' : MK[l.market]?.stat === 'goals' ? 'but(s)' : MK[l.market]?.stat === 'assists' ? 'passe(s)' : 'pt(s)'}` : ''}</small></span><span class="num">${odds2(l.odds)}</span></li>`;
+  const card = (t) => { const [lab, tone] = TRES[t.status]; return `<article class="ticket ${t.status}">
+      <header><span class="badge ${tone}">${lab}</span><small>${new Date(t.placed).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} · ${t.legs.length} sélection${t.legs.length > 1 ? 's' : ''}</small>
+        <button class="icon-btn" data-delticket="${t.id}" aria-label="Supprimer ce pari">${ICON.x}</button></header>
+      <ul>${t.legs.map(legRow).join('')}</ul>
+      <footer><span>Mise <b>${euro(t.stake)}</b></span><span>Cote <b>${odds2(ticketOdds(t))}</b></span><span>${t.status === 'pending' ? 'Gain possible' : 'Retour'} <b class="${t.status === 'won' ? 'pos' : ''}">${euro(t.status === 'pending' ? t.stake * ticketOdds(t) : ticketReturn(t))}</b></span></footer>
+    </article>`; };
+  return `<section class="hero small-hero"><h1>Mes <span>paris</span></h1>
+      <p class="lead">Tes combinés joués, validés automatiquement avec la feuille de match officielle. Gardés sur cet appareil.</p></section>
+    <section class="stat-tiles">
+      <div><small>Bénéfice</small><b class="${S.profit >= 0 ? 'pos' : 'neg'}">${S.profit >= 0 ? '+' : ''}${euro(S.profit)}</b></div>
+      <div><small>Rentabilité</small><b>${S.roi == null ? '—' : (S.roi >= 0 ? '+' : '') + Math.round(S.roi * 100) + ' %'}</b></div>
+      <div><small>Combinés gagnés</small><b>${S.won}/${S.n}</b></div>
+      <div><small>Sélections réussies</small><b>${S.legsN ? Math.round((S.legsWon / S.legsN) * 100) + ' %' : '—'}</b></div>
+    </section>
+    ${S.byMarket.length ? `<section><h2>Le modèle face à la réalité</h2><div class="calib">${S.byMarket.map((m) => `<div><b>${esc(m.label)}</b><span>${m.won} réussis sur ${m.n}</span><span class="fine">le modèle en attendait ${m.expected.toFixed(1).replace('.', ',')}</span></div>`).join('')}</div></section>` : ''}
+    <section class="notif-box">${ICON.bell}<div><b>Alertes but</b><p class="fine">Une notification quand un joueur de tes paris en cours ou de tes favoris marque ou fait une passe (quand le site est ouvert, même en arrière-plan).</p></div>
+      ${notif === 'granted' ? '<span class="badge pos">Activées</span>' : notif === 'denied' ? '<span class="fine">Bloquées dans le navigateur</span>' : notif === 'unsupported' ? '<span class="fine">Pas dispo ici</span>' : '<button class="primary" id="notif-on">Activer</button>'}</section>
+    <section>${tickets.length ? tickets.map(card).join('') : '<p class="empty">Aucun pari enregistré. Ouvre ton <b>Combiné</b> et appuie sur <b>Je l’ai joué</b>.</p>'}</section>`;
+}
+let settling = 0;
+async function settleTickets(force = false) {
+  if (!force && Date.now() - settling < 60000) return;
+  settling = Date.now();
+  const { changed } = await settleAll((id) => loadBoxscore(id));
+  if (changed && route().name === 'suivi') render();
 }
 
 function viewPicks() {
@@ -517,7 +586,9 @@ async function openPlayer(id) {
   if (!p) return;
   const odds = state.odds.get(p.gameId)?.players?.[normName(p.name)] || {};
   $('#player-title').textContent = p.name;
-  $('#player-body').innerHTML = `<div class="ps-head">${face(p, 'big')}<div><small>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · ${esc(p.posLabel)}${p.number ? ' · #' + p.number : ''}</small>
+  const fav = !!loadFavs()[p.id];
+  $('#player-body').innerHTML = `<button class="fav-btn ${fav ? 'on' : ''}" data-fav="${p.id}" data-name="${esc(p.name)}" aria-pressed="${fav}">${ICON.star}<span>${fav ? 'Dans mes favoris' : 'Ajouter à mes favoris'}</span></button>
+    <div class="ps-head">${face(p, 'big')}<div><small>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · ${esc(p.posLabel)}${p.number ? ' · #' + p.number : ''}</small>
       <p>${p.gp} matchs · ${p.goals} buts · ${p.assists} passes · ${p.points} pts · ${p.shots} tirs · ${mmss(p.toi)} de glace</p>
       ${p.oppGoalie ? `<p>Gardien adverse probable : <b>${esc(p.oppGoalie.name)}</b> ${ratingChip(p.oppGoalie)}</p>` : ''}</div></div>
     <table class="ptable compact"><thead><tr><th>Pari</th><th>Modèle</th><th>Cote juste</th><th>Cote FR est.</th><th></th></tr></thead><tbody>
@@ -553,10 +624,11 @@ function render() {
   // Keep the 3D arena alive if the new page shows the same game (it is moved, not rebuilt).
   const wantRink = r.name === 'match' ? r.id : r.name === '' && state.night.games.length ? featuredGame()?.id : null;
   if (state.rink && (wantRink == null || wantRink !== state.rinkGame)) { state.rink.dispose(); state.rink = null; state.rinkGame = null; }
-  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : viewHome();
+  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : r.name === 'suivi' ? viewTracker() : viewHome();
   view.innerHTML = html;
   if (r.name === '' && state.night.games.length) mountRink(featuredGame(), { small: true, shiftX: 0.2 });
   if (r.name === 'articles') fillArticles();
+  if (r.name === 'suivi') settleTickets(true);
   runTickers();
   fillForms();
   if (r.name === 'match') {
@@ -622,6 +694,18 @@ document.addEventListener('click', (e) => {
   const nw = e.target.closest('[data-news]'); if (nw) { state.newsTeam = nw.dataset.news; document.querySelectorAll('[data-news]').forEach((b) => b.setAttribute('aria-selected', String(b === nw))); fillArticles(); return; }
   const mk = e.target.closest('[data-market]'); if (mk) { state.market = mk.dataset.market; render(); return; }
   const so = e.target.closest('[data-sort]'); if (so) { state.sort = so.dataset.sort; render(); return; }
+  const fv = e.target.closest('[data-fav]');
+  if (fv) {
+    const on = toggleFav(+fv.dataset.fav, fv.dataset.name);
+    fv.classList.toggle('on', on); fv.setAttribute('aria-pressed', String(on));
+    fv.querySelector('span').textContent = on ? 'Dans mes favoris' : 'Ajouter à mes favoris';
+    toast(on ? 'Ajouté à tes favoris' : 'Retiré de tes favoris');
+    if (route().name === '') render();
+    return;
+  }
+  const dt = e.target.closest('[data-delticket]');
+  if (dt) { removeTicket(dt.dataset.delticket); render(); return; }
+  if (e.target.closest('#notif-on')) { Notification.requestPermission().then(() => render()); return; }
   const sd = e.target.closest('.team-switch [data-side]');
   if (sd) {
     state.side = sd.dataset.side;
@@ -664,6 +748,8 @@ async function load() {
     const keepRink = (route().name === 'match' || route().name === '') && state.night && state.rink;
     const n = await loadNight(state.date);
     state.night = n;
+    primeGoals(n);
+    settleTickets();
     state.dfoLoaded.clear();
     if (keepRink) { updateLive(); const r = route(); if (r.name === 'match') { const g = n.games.find((x) => x.id === r.id); if (g) ensureDfo(g); } } else render();
   } catch (err) { state.error = err.message; render(); }
@@ -708,9 +794,39 @@ async function updateLive() {
     }
   } else if (r.name === '' && $('#home-games')) $('#home-games').innerHTML = homeGames();
   const fg = n.games.find((x) => x.id === state.rinkGame); if (fg) updateScoreboard(fg);
+  checkGoals(n, live);
+  settleTickets();
   tickFresh();
 }
-setInterval(() => { if (document.hidden || !state.night) return; if (state.night.games.some((g) => isLive(g.state) || (Date.parse(g.start) < Date.now() && !isDone(g.state)))) updateLive(); }, 30000);
+
+// ---------------- Live goal alerts ----------------
+const seenGoals = new Set();
+const goalKey = (gid, x) => `${gid}:${x.period ?? x.periodDescriptor?.number}:${x.timeInPeriod}:${x.playerId}`;
+const txtv = (v) => (typeof v === 'string' ? v : v?.default ?? '');
+function primeGoals(n) { for (const g of n.games) for (const x of g.goals || []) seenGoals.add(goalKey(g.id, x)); }
+function checkGoals(n, live) {
+  const watch = new Set([...Object.keys(loadFavs()).map(Number), ...loadTickets().filter((t) => t.status === 'pending').flatMap((t) => t.legs.map((l) => l.id))]);
+  for (const g of n.games) {
+    const l = live.get(g.id); if (!l?.goals) continue;
+    g.goals = l.goals;
+    for (const x of l.goals) {
+      const k = goalKey(g.id, x); if (seenGoals.has(k)) continue; seenGoals.add(k);
+      const who = txtv(x.name) || `${txtv(x.firstName)} ${txtv(x.lastName)}`.trim();
+      const team = txtv(x.teamAbbrev);
+      const score = `${g.away.abbr} ${x.awayScore ?? g.away.score}-${x.homeScore ?? g.home.score} ${g.home.abbr}`;
+      const helper = (x.assists || []).find((a) => watch.has(a.playerId));
+      const mine = watch.has(x.playerId) ? `${who} a marqué !` : helper ? `${txtv(helper.name) || 'Ton joueur'} fait une passe sur le but de ${who} !` : null;
+      toast(mine ? `${mine} ${score}` : `But ${team} : ${who} · ${score}`, mine ? 6000 : 3500);
+      if (mine) {
+        navigator.vibrate?.([120, 60, 120]);
+        if ('Notification' in window && Notification.permission === 'granted') {
+          try { new Notification('BUT ! ' + mine, { body: score, icon: '/icons/icon-192.png', tag: k }); } catch { navigator.serviceWorker?.ready.then((r) => r.showNotification('BUT ! ' + mine, { body: score, icon: '/icons/icon-192.png', tag: k })); }
+        }
+      }
+    }
+  }
+}
+setInterval(() => { if (!state.night || (document.hidden && !('Notification' in window && Notification.permission === 'granted'))) return; if (state.night.games.some((g) => isLive(g.state) || (Date.parse(g.start) < Date.now() && !isDone(g.state)))) updateLive(); }, 30000);
 // Full refresh (stats, goalies, lineups) every 10 minutes, and when coming back to the tab.
 setInterval(() => { if (!document.hidden) load(); }, 600000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && state.night && Date.now() - state.night.fetchedAt > 300000) load(); });

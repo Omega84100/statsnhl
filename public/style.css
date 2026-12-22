@@ -324,3 +324,37 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
   .topbar{padding-top:max(12px,env(safe-area-inset-top));padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
   .foot{padding-bottom:max(40px,env(safe-area-inset-bottom))}
 }
+
+/* ---------- Mes paris, favoris, partage ---------- */
+.slip-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.slip-actions button{display:inline-flex;align-items:center;gap:6px;min-height:44px;white-space:nowrap}
+.slip-actions .primary{flex:1;justify-content:center}
+.fav-btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin-bottom:12px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg2);color:var(--ink2);font-weight:600}
+.fav-btn.on{color:var(--gold);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
+.fav-btn.on svg{fill:currentColor}
+.small-hero{padding-bottom:6px}
+.stat-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.stat-tiles>div,.calib>div{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
+.stat-tiles small{display:block;font-size:12px;color:var(--ink3);margin-bottom:4px}
+.stat-tiles b{font:700 30px 'Barlow Condensed';color:var(--ice);font-variant-numeric:tabular-nums}
+.calib{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.calib>div{display:flex;flex-direction:column;gap:2px}
+.notif-box{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.notif-box>svg{flex:none;width:26px;height:26px;color:var(--gold)}
+.notif-box>div{flex:1}.notif-box p{margin:2px 0 0}
+.badge{display:inline-block;font:700 13px 'Barlow Condensed';letter-spacing:.5px;text-transform:uppercase;padding:3px 9px;border-radius:999px;background:var(--bg2);border:1px solid var(--line)}
+.ticket{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:12px}
+.ticket.won{border-color:color-mix(in srgb,var(--good) 55%,var(--line))}
+.ticket.lost{opacity:.8}
+.ticket header{display:flex;align-items:center;gap:10px}.ticket header small{flex:1;color:var(--ink3)}
+.ticket ul{list-style:none;margin:8px 0;padding:0}
+.leg{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)}
+.leg small{display:block;font-size:12px;color:var(--ink3)}
+.leg .dot{width:10px;height:10px;border-radius:50%;background:var(--ink3)}
+.leg.won .dot{background:var(--good)}.leg.lost .dot{background:var(--bad)}.leg.pending .dot{background:var(--gold)}
+.ticket footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--ink3)}
+.ticket footer b{color:var(--ink);font-variant-numeric:tabular-nums}
+@media (max-width:760px){
+  .stat-tiles{grid-template-columns:1fr 1fr}
+  .notif-box{flex-wrap:wrap}
+}

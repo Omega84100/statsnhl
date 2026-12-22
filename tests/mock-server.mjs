@@ -41,13 +41,24 @@ TEAMS.forEach(([abbr], t) => {
   rosters[abbr] = { forwards: fw, defensemen: df, goalies: gl };
 });
 
+// One goal at start, a second one 20 s after the server starts (to test live alerts).
+const T0 = Date.now();
+const mockGoals = () => {
+  const g = (k, t, abbr, sc) => ({ period: 2, timeInPeriod: t, playerId: clubStats[abbr].skaters[k].playerId, name: { default: clubStats[abbr].skaters[k].lastName.default }, teamAbbrev: { default: abbr }, awayScore: sc[0], homeScore: sc[1], assists: [{ playerId: clubStats[abbr].skaters[k + 1].playerId, name: { default: clubStats[abbr].skaters[k + 1].lastName.default } }] });
+  return [g(0, '03:10', 'TOR', [2, 3]), ...(Date.now() - T0 > 20000 ? [g(1, '12:00', 'TOR', [2, 4])] : [])];
+};
 const nhl = (p) => {
   if (p.startsWith('schedule/')) return { gameWeek: [{ date: today, games }] };
-  if (p.startsWith('score/')) return p.endsWith(today) ? { games: [{ ...games[0], awayTeam: { ...games[0].awayTeam, score: 2, sog: 18 }, homeTeam: { ...games[0].homeTeam, score: 3, sog: 21 }, periodDescriptor: { number: 2, periodType: 'REG' }, clock: { timeRemaining: '07:42', inIntermission: false } }, games[1]] } : { games: [{ awayTeam: { abbrev: 'EDM' }, homeTeam: { abbrev: 'CAR' } }] };
+  if (p.startsWith('score/')) return p.endsWith(today) ? { games: [{ ...games[0], awayTeam: { ...games[0].awayTeam, score: 2, sog: 18 }, homeTeam: { ...games[0].homeTeam, score: 3, sog: 21 }, periodDescriptor: { number: 2, periodType: 'REG' }, clock: { timeRemaining: '07:42', inIntermission: false }, goals: mockGoals() }, games[1]] } : { games: [{ awayTeam: { abbrev: 'EDM' }, homeTeam: { abbrev: 'CAR' } }] };
   if (p === 'standings/now') return { standings: TEAMS.map(([a], i) => ({ teamAbbrev: { default: a }, wins: 9 - i, losses: 5 + i, otLosses: 1, points: 19 - i * 2, gamesPlayed: 15, goalFor: 50 - i * 3, goalAgainst: 40 + i * 4, l10Wins: 6, l10Losses: 3, l10OtLosses: 1, streakCode: 'W', streakCount: 2, leagueSequence: i + 1 })) };
   let m;
   if ((m = p.match(/^club-stats\/(\w+)\/now$/))) return clubStats[m[1]];
   if ((m = p.match(/^roster\/(\w+)\/current$/))) return rosters[m[1]];
+  if (p.endsWith('/boxscore')) {
+    const line = (abbr) => clubStats[abbr].skaters.map((x, k) => ({ playerId: x.playerId, name: x.lastName, goals: k % 4 === 0 ? 1 : 0, assists: k % 3 === 0 ? 1 : 0, points: (k % 4 === 0 ? 1 : 0) + (k % 3 === 0 ? 1 : 0), sog: k % 5 }));
+    const [a, h] = p.includes('2026020300') ? ['MTL', 'TOR'] : ['EDM', 'VGK'];
+    return { gameState: p.includes('2026020300') ? 'OFF' : 'FUT', playerByGameStats: { awayTeam: { forwards: line(a).slice(0, 13), defense: line(a).slice(13) }, homeTeam: { forwards: line(h).slice(0, 13), defense: line(h).slice(13) } } };
+  }
   if (p.endsWith('/play-by-play')) {
     const plays = [];
     for (let i = 0; i < 39; i++) plays.push({ typeDescKey: i % 9 === 0 ? 'goal' : 'shot-on-goal', homeTeamDefendingSide: 'right', details: { xCoord: Math.round((rnd() * 70 + 15) * (i % 2 ? 1 : -1)), yCoord: Math.round(rnd() * 70 - 35), eventOwnerTeamId: i % 2 ? 1 : 2 } });
