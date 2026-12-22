@@ -203,7 +203,8 @@ export async function applyDailyFaceoff(g, leagueGa) {
     for (const p of [...lines, ...pairs].flat()) if (!have.has(p.id)) { t.skaters.push(p); have.add(p.id); if (!p.gp) fresh.push(p); }
     t.pp = ['pp1', 'pp2'].map(unit).filter((l) => l.length);
     const g1 = (d.groups.g || []).map((x) => findG(x.name)).filter(Boolean)[0];
-    if (g1) { t.starter = g1; if (!t.goalies.some((x) => x.id === g1.id)) t.goalies.push(g1); }
+    // G1 of the line chart is only the depth chart: used when tonight's starter is unknown.
+    if (g1 && !t.starterStatus) { t.starter = g1; if (!t.goalies.some((x) => x.id === g1.id)) t.goalies.push(g1); }
     t.injured = (d.injuries || []).map((x) => x.name);
     t.linesSource = 'dailyfaceoff'; t.linesUpdated = d.updated || null;
     changed = true;
@@ -229,6 +230,26 @@ export async function loadTeam(abbr) {
   const d = teamData(abbr, stats, roster);
   const games = (week?.games || []).map((g) => ({ id: g.id, start: g.startTimeUTC, state: g.gameState, away: { abbr: g.awayTeam?.abbrev, score: g.awayTeam?.score }, home: { abbr: g.homeTeam?.abbrev, score: g.homeTeam?.score } }));
   return { skaters: d.pool.skaters.filter((s) => s.gp > 0), goalies: d.pool.goalies.filter((g) => g.gp > 0), games };
+}
+
+// Tonight's starting goalies (Daily Faceoff starting-goalies page): names + status,
+// matched to each team's goalies. Returns true if a starter changed.
+export async function applyStartingGoalies(n) {
+  const d = await fetch(`/api/goalies/${n.date}`).then((r) => r.json()).catch(() => null);
+  if (!d?.goalies?.length) return false;
+  let changed = false;
+  for (const g of n.games) for (const t of [g.away, g.home]) {
+    const find = matcher(t.pool?.goalies || t.goalies);
+    for (const x of d.goalies) {
+      const hit = find(x.name); if (!hit) continue;
+      if (t.starter?.id !== hit.id || t.starterStatus !== x.status) changed = true;
+      t.starter = hit; t.starterStatus = x.status;
+      if (!t.goalies.some((y) => y.id === hit.id)) t.goalies.push(hit);
+      break;
+    }
+  }
+  if (changed) n.players = n.games.flatMap((g) => gamePlayers(g, n.leagueGa));
+  return changed;
 }
 
 // Live score refresh (cheap: one request).

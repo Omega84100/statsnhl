@@ -10,7 +10,7 @@ function goalieLine(t) {
   const g = t.starter;
   if (!g) return `- ${t.name} : gardien partant inconnu`;
   const backup = t.goalies?.find((x) => x.id !== g.id);
-  const status = t.linesSource === 'dailyfaceoff' ? 'annoncé par Daily Faceoff (à confirmer)' : t.b2b ? 'probable (back-to-back : le backup peut jouer)' : 'probable (le plus utilisé cette saison)';
+  const status = t.starterStatus === 'Confirmed' ? 'CONFIRMÉ partant (Daily Faceoff)' : t.starterStatus === 'Likely' ? 'probable selon Daily Faceoff (pas encore confirmé)' : t.starterStatus ? 'non confirmé (Daily Faceoff)' : t.linesSource === 'dailyfaceoff' ? 'n°1 du tableau de Daily Faceoff, partant de ce soir inconnu' : t.b2b ? 'probable (back-to-back : le backup peut jouer)' : 'probable (le plus utilisé cette saison)';
   return `- ${t.name} : ${g.name}, ${status}. SV% ${g.savePct != null ? g.savePct.toFixed(3).replace('0.', '.') : '—'}, GAA ${n2(g.gaa)}, ${g.starts} départs, ${g.wins}-${g.losses}-${g.otl}, note Stats NHL ${g.rating ?? '—'}/100.`
     + (backup ? ` Backup : ${backup.name} (SV% ${backup.savePct != null ? backup.savePct.toFixed(3).replace('0.', '.') : '—'}, GAA ${n2(backup.gaa)}, ${backup.starts} départs, note ${backup.rating ?? '—'}/100).` : '');
 }

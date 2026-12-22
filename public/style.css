@@ -426,3 +426,7 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
 .ai-ctrl input{width:90px}
 .btn{display:inline-flex;align-items:center;min-height:42px;padding:0 14px;border-radius:9px;text-decoration:none;color:var(--ink);border:1px solid var(--line)}
 @media (max-width:760px){.ai-ctrl{width:100%}.ai-ctrl .primary,.ai-ctrl .btn{flex:1;justify-content:center}}
+.gst{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 6px;vertical-align:middle;background:var(--ink3)}
+.gst.ok{background:var(--good)}.gst.mid{background:var(--gold)}
+.gst.txt{width:auto;height:auto;border-radius:999px;padding:2px 8px;font:600 11px 'DM Sans';font-style:normal;color:var(--bg)}
+.gst.txt.no{color:var(--ink);background:var(--chip)}

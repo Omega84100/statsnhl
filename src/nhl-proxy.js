@@ -1,4 +1,4 @@
-import { fetchLines } from './dailyfaceoff.js';
+import { fetchLines, fetchStartingGoalies } from './dailyfaceoff.js';
 // Shared proxy logic for the official NHL API (used by Cloudflare and Netlify).
 // The browser cannot call api-web.nhle.com directly (no CORS headers), so every
 // request goes through /api/nhl/<path>. Only known read-only paths are allowed.
@@ -37,6 +37,18 @@ export async function handleApi(request, { cache, env = {} } = {}) {
   const url = new URL(request.url);
   if (request.method !== 'GET') return json({ error: 'Méthode non autorisée' }, 405, { Allow: 'GET' });
   if (url.pathname.startsWith('/api/odds')) return handleOdds(url, { cache, key: env.ODDS_API_KEY });
+  const gm = url.pathname.match(/^\/api\/goalies\/(20\d{2}-\d{2}-\d{2})$/);
+  if (gm) {
+    try {
+      return await cached(cache, `https://goalies.cache/${gm[1]}`, 900, async () => {
+        const goalies = await fetchStartingGoalies(gm[1]);
+        if (!goalies.length) throw new Error('parse');
+        return { source: 'dailyfaceoff', date: gm[1], goalies };
+      });
+    } catch {
+      return json({ source: null, goalies: [] }, 200, { 'Cache-Control': 'public, max-age=120' });
+    }
+  }
   const lm = url.pathname.match(/^\/api\/lines\/([A-Z]{3})$/);
   if (lm) {
     try {

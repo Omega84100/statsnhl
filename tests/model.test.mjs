@@ -78,3 +78,12 @@ test('game prediction is coherent', async () => {
   assert.ok(strong.homeWin > 0.7);
   assert.ok(strong.over55 > 0 && strong.over55 < 1 && strong.btts > 0);
 });
+
+test('starting goalies parser: Next data and HTML fallback', async () => {
+  const { parseStartingGoalies } = await import('../src/dailyfaceoff.js');
+  const next = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { data: [{ homeGoalieName: 'Andrei Vasilevskiy', homeNewsStrengthName: 'Confirmed', awayGoalieName: 'Joel Hofer', awayNewsStrengthName: 'Likely' }] } } })}</script>`;
+  assert.deepEqual(parseStartingGoalies(next), [{ name: 'Andrei Vasilevskiy', status: 'Confirmed' }, { name: 'Joel Hofer', status: 'Likely' }]);
+  const html = `<div><a href="/players/news/anthony-stolarz/123">Anthony Stolarz</a><span>W-L-OTL: 10-5-2</span><span>Likely</span></div>
+    <div><a href="/players/news/michal-postava/456">Michal Postava</a><span>Confirmed</span></div><a href="/players/news/jet-greaves/789">Jet Greaves</a> <b>Unconfirmed</b>`;
+  assert.deepEqual(parseStartingGoalies(html), [{ name: 'Anthony Stolarz', status: 'Likely' }, { name: 'Michal Postava', status: 'Confirmed' }, { name: 'Jet Greaves', status: 'Unconfirmed' }]);
+});

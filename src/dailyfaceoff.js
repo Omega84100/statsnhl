@@ -97,3 +97,57 @@ export async function fetchLines(abbr) {
   if (!r.ok) throw new Error('dfo ' + r.status);
   return parseLines(await r.text());
 }
+
+// ----- Tonight's starting goalies (dailyfaceoff.com/starting-goalies) -----
+// The line-combinations page only gives the depth chart (G1/G2), not who starts tonight.
+// Returns [{ name, status }] with status 'Confirmed' | 'Likely' | 'Unconfirmed'; the site
+// matches the names to its goalie lists, so no team parsing is needed.
+const STATUS = /\b(Confirmed|Likely|Unconfirmed|Expected)\b/;
+export function parseStartingGoalies(html) {
+  const out = [];
+  // 1. Next.js data: any object with home*/away* goalie name fields.
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (m) {
+    try {
+      const seen = new Set();
+      const walk = (v, d) => {
+        if (!v || d > 14 || typeof v !== 'object') return;
+        if (!Array.isArray(v)) {
+          for (const side of ['home', 'away']) {
+            const keys = Object.keys(v);
+            const nk = keys.find((k) => new RegExp(`^${side}.*goalie.*name$`, 'i').test(k));
+            if (nk && typeof v[nk] === 'string' && v[nk].trim()) {
+              const sk = keys.find((k) => new RegExp(`^${side}.*(strength|status|confirm)`, 'i').test(k) && typeof v[k] === 'string');
+              const name = decode(v[nk]);
+              if (!seen.has(name)) { seen.add(name); out.push({ name, status: (sk && (String(v[sk]).match(STATUS) || [])[1]) || 'Unconfirmed' }); }
+            }
+          }
+        }
+        for (const k in v) walk(v[k], d + 1);
+      };
+      walk(JSON.parse(m[1]), 0);
+    } catch { /* fall through */ }
+  }
+  if (out.length) return out;
+  // 2. Rendered HTML: each goalie link, then the first status word before the next goalie link.
+  const re = /<a[^>]+href="\/players\/(?:news|stats)\/[a-z0-9-]+\/\d+"[^>]*>([\s\S]*?)<\/a>/g;
+  const links = [];
+  let x;
+  while ((x = re.exec(html))) { const name = decode(x[1].replace(/<[^>]+>/g, ' ')); if (name && /\s/.test(name)) links.push({ name, at: x.index, end: re.lastIndex }); }
+  const seen = new Set();
+  links.forEach((l, i) => {
+    if (seen.has(l.name)) return;
+    const chunk = html.slice(l.end, links[i + 1]?.at ?? l.end + 4000).replace(/<[^>]+>/g, ' ');
+    const s = chunk.match(STATUS);
+    if (s) { seen.add(l.name); out.push({ name: l.name, status: s[1] === 'Expected' ? 'Likely' : s[1] }); }
+  });
+  return out;
+}
+
+export async function fetchStartingGoalies(date) {
+  const get = (u) => fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36', Accept: 'text/html', 'Accept-Language': 'en-US,en;q=0.9' }, signal: AbortSignal.timeout(8000) });
+  let r = await get(`https://www.dailyfaceoff.com/starting-goalies/${date}`);
+  if (!r.ok) r = await get('https://www.dailyfaceoff.com/starting-goalies');
+  if (!r.ok) throw new Error('dfo ' + r.status);
+  return parseStartingGoalies(await r.text());
+}

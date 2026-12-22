@@ -1,4 +1,4 @@
-import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak, loadTeam, teamColor } from './data.js';
+import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak, loadTeam, teamColor, applyStartingGoalies } from './data.js';
 import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav, exportCode, importCode } from './tracker.js';
 import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo, gamePrediction } from './model.js';
 
@@ -225,6 +225,18 @@ async function copyAnalysis() {
   return true;
 }
 
+// Starting goalie status from Daily Faceoff's starting-goalies page.
+const GST = { Confirmed: ['ok', 'Confirmé'], Likely: ['mid', 'Probable'], Unconfirmed: ['no', 'Non confirmé'] };
+function gDot(t, text = false) {
+  const [cls, lab] = GST[t.starterStatus] || ['no', 'Estimé par le site'];
+  return `<i class="gst ${cls}${text ? ' txt' : ''}" title="Gardien partant : ${lab}">${text ? lab : ''}</i>`;
+}
+function gLabel(team, g) {
+  if (!team.starter || team.starter.id !== g.id) return team.starter ? 'remplaçant ce soir' : 'gardien';
+  if (team.starterStatus) return `partant ${GST[team.starterStatus]?.[1].toLowerCase() || ''} (Daily Faceoff)`;
+  return team.b2b ? 'partant estimé (2e soir de suite)' : 'partant estimé (le plus utilisé)';
+}
+
 function homeGames() {
   const n = state.night;
   return n.games.map((g) => `
@@ -237,8 +249,8 @@ function homeGames() {
         </div>
         ${isDone(g.state) || isLive(g.state) ? '' : winBar(g)}
         <div class="g-goalies">
-          <span>${ratingChip(g.away.starter)} ${esc(g.away.starter?.short || '—')}</span>
-          <span>${esc(g.home.starter?.short || '—')} ${ratingChip(g.home.starter)}</span>
+          <span>${ratingChip(g.away.starter)} ${esc(g.away.starter?.short || '—')}${gDot(g.away)}</span>
+          <span>${gDot(g.home)}${esc(g.home.starter?.short || '—')} ${ratingChip(g.home.starter)}</span>
         </div>
         ${g.away.b2b || g.home.b2b ? `<div class="g-warn">${[g.away, g.home].filter((t) => t.b2b).map((t) => esc(t.abbr)).join(', ')} a joué hier soir</div>` : ''}
       </a>`).join('');
@@ -485,7 +497,7 @@ function goalieCard(g, team, opp) {
   if (!g) return `<div class="goalie-card"><p>Gardien inconnu</p></div>`;
   return `<div class="goalie-card" style="--tc:${team.color}">
     ${face(g, 'big')}
-    <div class="gc-body"><small>${esc(team.abbr)}${opp ? ' vs ' + esc(opp.abbr) : ''} · ${team.b2b ? 'probable (2e soir de suite)' : 'titulaire probable'}</small>
+    <div class="gc-body"><small>${esc(team.abbr)}${opp ? ' vs ' + esc(opp.abbr) : ''} · ${gLabel(team, g)}</small>
       <h3>${esc(g.name)}</h3>
       <div class="gauge" role="img" aria-label="Note ${g.rating} sur 100"><i style="width:${g.rating}%"></i></div>
       <p class="gc-line"><b class="gc-rate tick" data-v="${g.rating}" data-unit="">${g.rating}</b><span>/100 · ${ratingLabel(g.rating)}</span></p>
@@ -539,7 +551,7 @@ function lineupBlock(t) {
     ${t.lines.lines.map((l, i) => `<div class="lu-row${sel('L' + (i + 1))}"><button class="unit-tag" data-unit="L${i + 1}" aria-label="Voir le trio ${i + 1} sur la glace">L${i + 1}</button>${row(l)}</div>`).join('')}
     ${t.lines.pairs.map((l, i) => `<div class="lu-row${sel('L' + (i + 1))}"><button class="unit-tag" data-unit="L${i + 1}" aria-label="Voir la paire ${i + 1} sur la glace">D${i + 1}</button>${row(l)}</div>`).join('')}
     ${(t.pp || []).map((l, i) => `<div class="lu-row${sel('PP' + (i + 1))}"><button class="unit-tag pp" data-unit="PP${i + 1}" aria-label="Voir l’avantage numérique ${i + 1}">PP${i + 1}</button>${row(l)}</div>`).join('')}
-    <div class="lu-row"><span class="unit-tag g">G</span>${t.starter ? `<button class="lu" data-player="${t.starter.id}">${face(t.starter, 'mini')}<span>${esc(t.starter.short)}</span><em>${t.starter.rating ?? '–'}/100</em></button>` : '—'}</div>
+    <div class="lu-row"><span class="unit-tag g">G</span>${t.starter ? `<button class="lu" data-player="${t.starter.id}">${face(t.starter, 'mini')}<span>${esc(t.starter.short)}</span><em>${t.starter.rating ?? '–'}/100</em></button>${gDot(t, true)}` : '—'}</div>
     ${t.injured?.length ? `<p class="fine inj">Blessés / absents : ${t.injured.map(esc).join(', ')}</p>` : ''}</div>`;
 }
 
@@ -1039,6 +1051,8 @@ async function load() {
     const n = await loadNight(state.date);
     state.night = n;
     primeGoals(n);
+    // Tonight's real starting goalies (Daily Faceoff), then refresh what's on screen.
+    applyStartingGoalies(n).then((ch) => { if (ch && state.night === n && !document.activeElement?.matches('input,select,textarea')) render(); }).catch(() => {});
     settleTickets();
     state.dfoLoaded.clear();
     if (keepRink) { updateLive(); const r = route(); if (r.name === 'match') { const g = n.games.find((x) => x.id === r.id); if (g) ensureDfo(g); } } else render();
