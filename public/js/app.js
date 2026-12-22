@@ -1,4 +1,4 @@
-import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore } from './data.js';
+import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak } from './data.js';
 import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav } from './tracker.js';
 import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel } from './model.js';
 
@@ -252,7 +252,62 @@ function viewPicks() {
     <p class="lead">Classés par probabilité du modèle. La « cote juste » est la cote minimale pour que le pari vaille le coup.</p>
     <div class="chips" role="tablist">${MARKETS.map((x) => `<button role="tab" aria-selected="${x.id === m}" data-market="${x.id}">${esc(x.label)}</button>`).join('')}</div>
     <button class="ghost" id="load-all-odds">${oddsOn ? 'Cotes chargées' : 'Charger les cotes de tous les matchs'}</button>
+    <div class="extras">
+      <div class="extra-box"><h2>Cotes rentables</h2><p class="fine">La cote FR estimée paie plus que la chance calculée par le modèle.</p><div id="value-bets">${valueBets()}</div></div>
+      <div class="extra-box"><h2>Joueurs en feu</h2><p class="fine">Au moins 1 point sur chacun de leurs derniers matchs.</p><div id="hot-streaks"><p class="fine">Calcul des séries…</p></div></div>
+    </div>
     <div class="grid">${list.map((p, i) => pickCard(p, m, i + 1)).join('')}</div></section>`;
+}
+
+// Value bets from the odds already loaded (or cached on the server: free).
+function valueBets() {
+  const out = [];
+  for (const p of state.night.players) {
+    const o = state.odds.get(p.gameId)?.players?.[normName(p.name)]; if (!o) continue;
+    for (const m of MARKETS) { const fr = frenchOdds(o[m.id]); if (!fr) continue; const e = edge(p.probs[m.id], fr); if (e > 0.03) out.push({ p, m, fr, e }); }
+  }
+  if (!out.length) return `<p class="empty">${state.odds.size ? 'Aucune cote rentable dans les matchs chargés.' : 'Pas encore de cotes chargées pour ce soir. Appuie sur « Charger les cotes » ou ouvre un match.'}</p>`;
+  return `<ul class="vb-list">${out.sort((a, b) => b.e - a.e).slice(0, 10).map(({ p, m, fr, e }) => `<li>
+      <button class="vb-who" data-player="${p.id}">${face(p, 'mini')}<span><b>${esc(p.short)}</b><small>${esc(m.label)} · ${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)}</small></span></button>
+      <span class="vb-num vb-model"><small>modèle</small>${pct(p.probs[m.id])}</span><span class="vb-num"><small>cote FR</small>${odds2(fr)}</span>
+      <span class="tag good" title="Avantage en points de probabilité">+${Math.round(e * 100)} pts</span>
+      <button class="add ${inSlip(p.id, m.id) ? 'on' : ''}" data-add="${p.id}" data-m="${m.id}" aria-label="Ajouter au combiné">${addIcon(inSlip(p.id, m.id))}</button></li>`).join('')}</ul>`;
+}
+const oddsTried = new Set();
+async function fillPicksExtras() {
+  const n = state.night;
+  // free: only odds the server already has in cache
+  const miss = n.games.filter((g) => !state.odds.has(g.id) && !isDone(g.state) && !oddsTried.has(g.id));
+  miss.forEach((g) => oddsTried.add(g.id));
+  Promise.all(miss.map((g) => loadGameOdds(g, { cachedOnly: true }).then((o) => { if (o?.players && Object.keys(o.players).length) state.odds.set(g.id, o); }).catch(() => {})))
+    .then(() => { const el = $('#value-bets'); if (el) el.innerHTML = valueBets(); });
+  const cands = [...n.players].sort((a, b) => b.points / Math.max(b.gp, 1) - a.points / Math.max(a.gp, 1)).slice(0, 40);
+  const res = [];
+  for (let i = 0; i < cands.length; i += 8) res.push(...await Promise.all(cands.slice(i, i + 8).map(async (p) => ({ p, s: await loadStreak(p.id) }))));
+  const hot = res.filter((x) => x.s?.n >= 3).sort((a, b) => b.s.n - a.s.n || b.s.pts - a.s.pts).slice(0, 10);
+  const el = $('#hot-streaks'); if (!el) return;
+  el.innerHTML = hot.length ? `<ul class="vb-list">${hot.map(({ p, s }) => `<li>
+      <button class="vb-who" data-player="${p.id}">${face(p, 'mini')}<span><b>${esc(p.short)}</b><small>${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)} · 1+ point ${pct(p.probs.point)}</small></span></button>
+      <span class="streak"><b>${s.n}</b> matchs</span><span class="vb-num"><small>points</small>${s.pts}</span>
+      <button class="add ${inSlip(p.id, 'point') ? 'on' : ''}" data-add="${p.id}" data-m="point" aria-label="Ajouter 1+ point au combiné">${addIcon(inSlip(p.id, 'point'))}</button></li>`).join('')}</ul>` : '<p class="empty">Aucune série de 3 matchs ou plus ce soir.</p>';
+}
+
+// ---------------- Classement ----------------
+function viewStandings() {
+  const rows = state.night.standings || [];
+  if (!rows.length) return '<section><p class="empty">Classement indisponible pour le moment.</p></section>';
+  const tonight = new Map(state.night.games.flatMap((g) => [[g.away.abbr, g], [g.home.abbr, g]]));
+  const confs = [...new Set(rows.map((r) => r.conf))].sort((a, b) => (a === 'Eastern' ? -1 : b === 'Eastern' ? 1 : 0));
+  const confName = (c) => ({ Eastern: 'Conférence Est', Western: 'Conférence Ouest' }[c] || c || 'Ligue');
+  const table = (list) => `<table class="ptable stand"><thead><tr><th>#</th><th>Équipe</th><th class="num">MJ</th><th class="num">V-D-DP</th><th class="num">Pts</th><th class="num hide-m">%</th><th class="num">Diff</th><th class="num hide-m">10 der.</th><th class="num hide-m">Série</th></tr></thead><tbody>
+    ${list.map((r, i) => { const g = tonight.get(r.abbr); const inPo = r.wc === 0 || (r.wc > 0 && r.wc <= 2) || (r.wc == null && i < 8); const diff = (r.gf || 0) - (r.ga || 0);
+      return `<tr class="${inPo ? '' : 'out'} ${i === 7 ? 'cut' : ''}"><td class="num">${i + 1}</td>
+        <td><span class="st-team"><img class="logo" src="${esc(r.logo)}" alt="" width="26" height="26" loading="lazy"><b>${esc(r.abbr)}</b><span class="hide-m">${esc(r.name)}</span>${g ? `<a class="tonight" href="#/match/${g.id}">ce soir</a>` : ''}</span></td>
+        <td class="num">${r.gp}</td><td class="num">${r.w}-${r.l}-${r.otl}</td><td class="num"><b>${r.pts}</b></td><td class="num hide-m">${Math.round((r.ptsPct || 0) * 1000) / 10}</td>
+        <td class="num ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}">${diff > 0 ? '+' : ''}${diff}</td><td class="num hide-m">${esc(r.l10)}</td><td class="num hide-m">${esc(r.streak)}</td></tr>`; }).join('')}
+    </tbody></table>`;
+  return `<section><h1 class="h1s">Classement</h1><p class="lead">Les 8 premiers de chaque conférence (3 par division + 2 repêchés) vont en séries. Les équipes grisées sont dehors pour l’instant.</p>
+    <div class="stand-grid">${confs.map((c) => `<div><h2>${confName(c)}</h2>${table(rows.filter((r) => r.conf === c).sort((a, b) => (a.confRank ?? a.rank) - (b.confRank ?? b.rank)))}</div>`).join('')}</div></section>`;
 }
 
 function goalieCard(g, team, opp) {
@@ -624,11 +679,12 @@ function render() {
   // Keep the 3D arena alive if the new page shows the same game (it is moved, not rebuilt).
   const wantRink = r.name === 'match' ? r.id : r.name === '' && state.night.games.length ? featuredGame()?.id : null;
   if (state.rink && (wantRink == null || wantRink !== state.rinkGame)) { state.rink.dispose(); state.rink = null; state.rinkGame = null; }
-  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : r.name === 'suivi' ? viewTracker() : viewHome();
+  const html = r.name === 'match' ? viewMatch(r.id) : r.name === 'paris' ? viewPicks() : r.name === 'gardiens' ? viewGoalies() : r.name === 'joueurs' ? viewPlayers() : r.name === 'methode' ? viewMethod() : r.name === 'articles' ? viewArticles() : r.name === 'suivi' ? viewTracker() : r.name === 'classement' ? viewStandings() : viewHome();
   view.innerHTML = html;
   if (r.name === '' && state.night.games.length) mountRink(featuredGame(), { small: true, shiftX: 0.2 });
   if (r.name === 'articles') fillArticles();
   if (r.name === 'suivi') settleTickets(true);
+  if (r.name === 'paris') fillPicksExtras();
   runTickers();
   fillForms();
   if (r.name === 'match') {

@@ -106,6 +106,12 @@ export async function loadNight(date) {
     ga += s.goalAgainst || 0; gp += s.gamesPlayed || 0;
   }
   const leagueGa = gp ? ga / gp : 3.0;
+  const standingsRows = (standings?.standings || []).map((s) => ({
+    abbr: txt(s.teamAbbrev), name: txt(s.teamCommonName) || txt(s.teamName) || txt(s.teamAbbrev), logo: s.teamLogo || `https://assets.nhle.com/logos/nhl/svg/${txt(s.teamAbbrev)}_dark.svg`,
+    conf: s.conferenceName || '', div: s.divisionName || '', gp: s.gamesPlayed, w: s.wins, l: s.losses, otl: s.otLosses, pts: s.points,
+    ptsPct: s.pointPctg ?? (s.gamesPlayed ? s.points / (2 * s.gamesPlayed) : 0), gf: s.goalFor, ga: s.goalAgainst,
+    l10: `${s.l10Wins}-${s.l10Losses}-${s.l10OtLosses}`, streak: s.streakCode ? `${s.streakCode}${s.streakCount}` : '', rank: s.leagueSequence, confRank: s.conferenceSequence, wc: s.wildcardSequence,
+  }));
 
   const games = (day?.games || [])
     .filter((g) => !['PPD', 'CNCL'].includes(g.gameScheduleState))
@@ -141,7 +147,7 @@ export async function loadNight(date) {
     }
     players.push(...gamePlayers(g, leagueGa));
   }
-  return { date, games, players, leagueGa, fetchedAt: new Date() };
+  return { date, games, players, leagueGa, standings: standingsRows, fetchedAt: new Date() };
 }
 
 // Probabilities for the dressed players of one game (projected lines + pairs).
@@ -235,6 +241,19 @@ export async function loadGameLog(playerId) {
 
 // Recent form + history against tonight's opponent (this season and the 2 before).
 const formCache = new Map();
+// Current point streak (games in a row with at least 1 point), from this season's log.
+const recentCache = new Map();
+export function loadStreak(playerId) {
+  if (!recentCache.has(playerId)) recentCache.set(playerId, tryGet(`player/${playerId}/game-log/now`).then((d) => {
+    const log = d?.gameLog || [];
+    let n = 0, pts = 0, goals = 0;
+    for (const g of log) { if (!(g.points > 0)) break; n++; pts += g.points; goals += g.goals || 0; }
+    let dry = 0; for (const g of log) { if (g.points > 0) break; dry++; }
+    return { n, pts, goals, dry, games: log.length };
+  }));
+  return recentCache.get(playerId);
+}
+
 export function loadForm(playerId, opp, date) {
   const key = `${playerId}:${opp}`;
   if (formCache.has(key)) return formCache.get(key);
@@ -282,13 +301,14 @@ export function loadOddsEvents() {
 }
 const norm = (n) => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z]/g, '');
 export const normName = norm;
-export async function loadGameOdds(game) {
+export async function loadGameOdds(game, { cachedOnly = false } = {}) {
   const ev = await loadOddsEvents();
   if (!ev?.enabled) return { enabled: false };
   const t = Date.parse(game.start);
   const match = (ev.events || []).find((e) => norm(e.home) === norm(game.home.name) && Math.abs(Date.parse(e.start) - t) < 12 * 3600e3);
   if (!match) return { enabled: true, players: {} };
-  const r = await fetch(`/api/odds/event/${match.id}`).then((x) => x.json()).catch(() => null);
+  const r = await fetch(`/api/odds/event/${match.id}${cachedOnly ? '?cached=1' : ''}`).then((x) => x.json()).catch(() => null);
+  if (cachedOnly && r?.miss) return null;
   return r?.players ? { enabled: true, players: r.players } : { enabled: true, players: {}, error: r?.error };
 }
 

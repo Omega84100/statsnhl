@@ -50,7 +50,7 @@ const mockGoals = () => {
 const nhl = (p) => {
   if (p.startsWith('schedule/')) return { gameWeek: [{ date: today, games }] };
   if (p.startsWith('score/')) return p.endsWith(today) ? { games: [{ ...games[0], awayTeam: { ...games[0].awayTeam, score: 2, sog: 18 }, homeTeam: { ...games[0].homeTeam, score: 3, sog: 21 }, periodDescriptor: { number: 2, periodType: 'REG' }, clock: { timeRemaining: '07:42', inIntermission: false }, goals: mockGoals() }, games[1]] } : { games: [{ awayTeam: { abbrev: 'EDM' }, homeTeam: { abbrev: 'CAR' } }] };
-  if (p === 'standings/now') return { standings: TEAMS.map(([a], i) => ({ teamAbbrev: { default: a }, wins: 9 - i, losses: 5 + i, otLosses: 1, points: 19 - i * 2, gamesPlayed: 15, goalFor: 50 - i * 3, goalAgainst: 40 + i * 4, l10Wins: 6, l10Losses: 3, l10OtLosses: 1, streakCode: 'W', streakCount: 2, leagueSequence: i + 1 })) };
+  if (p === 'standings/now') return { standings: TEAMS.map(([a], i) => ({ teamAbbrev: { default: a }, teamCommonName: { default: TEAMS[i][2] }, conferenceName: i < 2 ? 'Eastern' : 'Western', divisionName: i < 2 ? 'Atlantic' : 'Pacific', conferenceSequence: i % 2 + 1, wildcardSequence: 0, pointPctg: 0.6 - i * 0.05, wins: 9 - i, losses: 5 + i, otLosses: 1, points: 19 - i * 2, gamesPlayed: 15, goalFor: 50 - i * 3, goalAgainst: 40 + i * 4, l10Wins: 6, l10Losses: 3, l10OtLosses: 1, streakCode: 'W', streakCount: 2, leagueSequence: i + 1 })) };
   let m;
   if ((m = p.match(/^club-stats\/(\w+)\/now$/))) return clubStats[m[1]];
   if ((m = p.match(/^roster\/(\w+)\/current$/))) return rosters[m[1]];
@@ -72,7 +72,7 @@ const nhl = (p) => {
       teamSeasonStats: { awayTeam: t(0), homeTeam: t(20) },
       last10Record: { awayTeam: { record: '6-2-2', streakType: 'W', streak: 3, pastGameResults: res }, homeTeam: { record: '5-4-1', streakType: 'L', streak: 1, pastGameResults: [...res].reverse() } } };
   }
-  if (p.includes('/game-log/')) return { gameLog: [1, 2, 3, 4, 5].map((d) => ({ gameDate: `2026-11-0${d}`, homeRoadFlag: d % 2 ? 'H' : 'R', opponentAbbrev: d < 3 ? 'TOR' : 'BOS', goals: d % 3 === 0 ? 1 : 0, assists: d % 2, points: (d % 3 === 0 ? 1 : 0) + (d % 2), shots: d + 1, toi: '19:2' + d })) };
+  if (p.includes('/game-log/')) return { gameLog: [1, 2, 3, 4, 5].map((d) => ({ gameDate: `2026-11-0${d}`, homeRoadFlag: d % 2 ? 'H' : 'R', opponentAbbrev: d < 3 ? 'TOR' : 'BOS', goals: d % 3 === 0 ? 1 : 0, assists: d < 5 ? 1 : 0, points: (d % 3 === 0 ? 1 : 0) + (d < 5 ? 1 : 0), shots: d + 1, toi: '19:2' + d })) };
   return null;
 };
 

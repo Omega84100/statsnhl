@@ -165,6 +165,11 @@ async function handleOdds(url, { cache, key }) {
       }));
     }
     const m = url.pathname.match(/^\/api\/odds\/event\/([a-f0-9]{32})$/);
+    if (m && url.searchParams.has('cached')) {
+      // Cache only: never spends Odds API credits (used to show value bets for free).
+      const hit = cache && await cache.match(new Request(`https://odds.cache/event/${m[1]}`));
+      return hit || json({ enabled: true, players: {}, miss: true }, 200, { 'Cache-Control': 'no-store' });
+    }
     if (m) {
       return await cached(cache, `https://odds.cache/event/${m[1]}`, 86400, async () => ({
         enabled: true,
