@@ -68,3 +68,13 @@ test('auto combo hits the target with one leg per game', async () => {
   assert.equal(new Set(c.legs.map((l) => l.gameId)).size, c.legs.length);
   assert.equal(buildCombo([], 3), null);
 });
+
+test('game prediction is coherent', async () => {
+  const { gamePrediction } = await import('../public/js/model.js');
+  const even = gamePrediction({ gf: 3, ga: 3, gp: 30, goalie: 50 }, { gf: 3, ga: 3, gp: 30, goalie: 50 }, 3);
+  assert.ok(even.homeWin > 0.5 && even.homeWin < 0.58);
+  assert.ok(Math.abs(even.homeWin + even.awayWin - 1) < 1e-9);
+  const strong = gamePrediction({ gf: 4, ga: 2.3, gp: 30, goalie: 80 }, { gf: 2.4, ga: 3.8, gp: 30, goalie: 30 }, 3);
+  assert.ok(strong.homeWin > 0.7);
+  assert.ok(strong.over55 > 0 && strong.over55 < 1 && strong.btts > 0);
+});

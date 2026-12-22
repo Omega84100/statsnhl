@@ -1,6 +1,6 @@
 import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak, loadTeam, teamColor } from './data.js';
 import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav, exportCode, importCode } from './tracker.js';
-import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo } from './model.js';
+import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo, gamePrediction } from './model.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const SVG = (d) => `<svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -166,6 +166,37 @@ function fillForms() {
 }
 
 // ---------------- Views ----------------
+// ---------------- Match forecast ----------------
+const predCache = new WeakMap();
+function predict(g) {
+  const side = (t, o) => ({ gf: t.standing?.gfpg, ga: t.standing?.gapg, gp: t.standing?.gp, goalie: t.starter?.rating, b2b: t.b2b });
+  const key = `${g.home.starter?.id}:${g.away.starter?.id}`;
+  const c = predCache.get(g); if (c && c.key === key) return c.p;
+  const p = gamePrediction(side(g.home), side(g.away), state.night.leagueGa);
+  predCache.set(g, { key, p });
+  return p;
+}
+function winBar(g, big = false) {
+  const p = predict(g), a = Math.round(p.awayWin * 100), h = 100 - a;
+  return `<div class="winbar ${big ? 'big' : ''}" role="img" aria-label="Chances de victoire : ${esc(g.away.abbr)} ${a} %, ${esc(g.home.abbr)} ${h} %">
+    <span style="--c:${g.away.color};flex:${a}">${big ? esc(g.away.abbr) + ' ' : ''}${a} %</span><span style="--c:${g.home.color};flex:${h}">${h} %${big ? ' ' + esc(g.home.abbr) : ''}</span></div>`;
+}
+function forecastSection(g) {
+  const p = predict(g);
+  const cell = (label, v, sub = '') => `<div><small>${label}</small><b>${v}</b>${sub ? `<span class="fine">${sub}</span>` : ''}</div>`;
+  return `<section class="forecast"><div class="sec-head"><h2>Pronostic du modèle</h2><span class="more">${isLive(g.state) ? 'calculé avant le match' : 'victoire, prolongation comprise'}</span></div>
+    ${winBar(g, true)}
+    <div class="fc-grid">
+      ${cell('Score le plus probable', `${esc(g.away.abbr)} ${p.score.a} - ${p.score.h} ${esc(g.home.abbr)}`, `${pct(p.score.p)} de chance pile ce score`)}
+      ${cell('Buts attendus', `${p.lamA.toFixed(1).replace('.', ',')} - ${p.lamH.toFixed(1).replace('.', ',')}`, `total ${(p.lamA + p.lamH).toFixed(1).replace('.', ',')}`)}
+      ${cell('Plus de 5,5 buts', pct(p.over55), `cote juste ${odds2(fairOdds(p.over55))}`)}
+      ${cell('Les deux marquent', pct(p.btts), `cote juste ${odds2(fairOdds(p.btts))}`)}
+      ${cell('Prolongation', pct(p.overtime), `cote juste ${odds2(fairOdds(p.overtime))}`)}
+      ${cell('Cotes justes victoire', `${odds2(fairOdds(p.awayWin))} / ${odds2(fairOdds(p.homeWin))}`, `${esc(g.away.abbr)} / ${esc(g.home.abbr)}`)}
+    </div>
+    <p class="fine">Calculé avec les buts marqués et encaissés des deux équipes, les gardiens partants probables, l’avantage de la glace et la fatigue (2e match en 2 soirs).</p></section>`;
+}
+
 function homeGames() {
   const n = state.night;
   return n.games.map((g) => `
@@ -176,6 +207,7 @@ function homeGames() {
           ${scoreOrVs(g)}
           <div class="g-team">${logo(g.home, 56)}<b>${esc(g.home.abbr)}</b><small>${esc(g.home.standing?.record || '')}</small></div>
         </div>
+        ${isDone(g.state) || isLive(g.state) ? '' : winBar(g)}
         <div class="g-goalies">
           <span>${ratingChip(g.away.starter)} ${esc(g.away.starter?.short || '—')}</span>
           <span>${esc(g.home.starter?.short || '—')} ${ratingChip(g.home.starter)}</span>
@@ -237,6 +269,7 @@ function viewTracker() {
       <div><small>Combinés gagnés</small><b>${S.won}/${S.n}</b></div>
       <div><small>Sélections réussies</small><b>${S.legsN ? Math.round((S.legsWon / S.legsN) * 100) + ' %' : '—'}</b></div>
     </section>
+    ${profitChart(tickets)}
     ${S.byMarket.length ? `<section><h2>Le modèle face à la réalité</h2><div class="calib">${S.byMarket.map((m) => `<div><b>${esc(m.label)}</b><span>${m.won} réussis sur ${m.n}</span><span class="fine">le modèle en attendait ${m.expected.toFixed(1).replace('.', ',')}</span></div>`).join('')}</div></section>` : ''}
     <section class="notif-box">${ICON.bell}<div><b>Alertes</b><p class="fine">Une notification 15 min avant un match où tu as un pari ou un favori, et quand un de ces joueurs marque ou fait une passe (quand le site est ouvert, même en arrière-plan).</p></div>
       ${notif === 'granted' ? '<span class="badge pos">Activées</span>' : notif === 'denied' ? '<span class="fine">Bloquées dans le navigateur</span>' : notif === 'unsupported' ? '<span class="fine">Pas dispo ici</span>' : '<button class="primary" id="notif-on">Activer</button>'}</section>
@@ -270,6 +303,21 @@ async function checkLineups() {
     if (msg) legWarn.set(k, msg); else legWarn.delete(k);
   }
   if (warned) { toast(`Attention : ${warned} joueur${warned > 1 ? 's' : ''} de tes paris ${warned > 1 ? 'ne sont' : 'n’est'} pas dans la compo prévue`, 6000); if (route().name === 'suivi') render(); }
+}
+// Cumulative profit, one point per settled ticket (oldest first).
+function profitChart(tickets) {
+  const done = tickets.filter((t) => t.status !== 'pending').sort((a, b) => String(a.placed).localeCompare(String(b.placed)));
+  if (done.length < 2) return '';
+  let run = 0; const pts = [0, ...done.map((t) => (run += ticketReturn(t) - t.stake))];
+  const W = 600, H = 160, P = 10, lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), span = hi - lo || 1;
+  const x = (i) => P + (i * (W - 2 * P)) / (pts.length - 1), y = (v) => P + ((hi - v) * (H - 2 * P)) / span;
+  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+  const last = pts[pts.length - 1], col = last >= 0 ? 'var(--good)' : 'var(--bad)';
+  return `<section><h2>Évolution de tes gains</h2><div class="profit-chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bénéfice cumulé : ${euro(last)} après ${done.length} paris">
+    <line x1="${P}" x2="${W - P}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+    <path d="${line}L${x(pts.length - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="${col}" opacity=".12"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+    <p class="fine">${done.length} paris terminés · ${last >= 0 ? '+' : ''}${euro(last)} au total</p></div></section>`;
 }
 let settling = 0;
 async function settleTickets(force = false) {
@@ -523,6 +571,7 @@ function viewMatch(id) {
         <div class="mh-team">${logo(g.home, 84)}<h2><a class="st-link" href="#/equipe/${esc(g.home.abbr)}">${esc(g.home.name)}</a></h2><small>${esc(st(g.home))}</small></div>
       </div>
     </section>
+    ${isDone(g.state) ? '' : forecastSection(g)}
     <section id="ctx" class="ctx" style="--a:${g.away.color};--h:${g.home.color}"><div class="loading small"><span class="puck"></span>Chargement du contexte…</div></section>
     <section class="rink-wrap">
       <div class="rink-bar"><h2>Le stade en 3D</h2>

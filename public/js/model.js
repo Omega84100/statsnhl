@@ -130,3 +130,26 @@ export function buildCombo(cands, target, maxPerGame = 1) {
   }
   return best;
 }
+
+// Match forecast from team scoring/conceding rates (shrunk to the league average),
+// the opposing starting goalie, home ice and back-to-backs. Independent Poisson goals.
+// side: { gf, ga, gp, goalie (rating /100 of its own goalie), b2b }
+export function gamePrediction(home, away, league = 3.0) {
+  const L = league || 3.0;
+  const rel = (perGame, gp) => ((perGame ?? L) / L * (gp || 0) + 1 * 10) / ((gp || 0) + 10);
+  const gk = (r) => 1.2 - 0.004 * clamp(r ?? 50, 0, 100); // 1.0 for an average goalie
+  const lamH = L * rel(home.gf, home.gp) * rel(away.ga, away.gp) * gk(away.goalie) * 1.04 * (home.b2b ? 0.95 : 1) * (away.b2b ? 1.04 : 1);
+  const lamA = L * rel(away.gf, away.gp) * rel(home.ga, home.gp) * gk(home.goalie) * 0.96 * (away.b2b ? 0.95 : 1) * (home.b2b ? 1.04 : 1);
+  const pois = (l) => { const p = [Math.exp(-l)]; for (let k = 1; k <= 10; k++) p.push(p[k - 1] * l / k); return p; };
+  const ph = pois(lamH), pa = pois(lamA);
+  let hw = 0, aw = 0, tie = 0, over = 0, btts = 0, best = { p: 0, h: 0, a: 0 };
+  for (let h = 0; h <= 10; h++) for (let a = 0; a <= 10; a++) {
+    const p = ph[h] * pa[a];
+    if (h > a) hw += p; else if (a > h) aw += p; else tie += p;
+    if (h + a >= 6) over += p;
+    if (h && a) btts += p;
+    if (p > best.p) best = { p, h, a };
+  }
+  const tot = hw + aw + tie;
+  return { lamH, lamA, homeWin: (hw + tie * 0.52) / tot, awayWin: (aw + tie * 0.48) / tot, overtime: tie / tot, over55: over / tot, btts: btts / tot, score: best };
+}
