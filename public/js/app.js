@@ -1,6 +1,6 @@
 import { loadNight, loadScores, loadPlayByPlay, loadGameLog, loadForm, loadGameOdds, shotsFromPbp, nyDate, shiftDate, normName, loadRightRail, loadNews, applyDailyFaceoff, gamePlayers, loadBoxscore, loadStreak } from './data.js';
 import { addTicket, removeTicket, loadTickets, settleAll, summary, ticketOdds, ticketReturn, loadFavs, toggleFav } from './tracker.js';
-import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel } from './model.js';
+import { MARKETS, pct, odds2, mmss, fairOdds, edge, frenchOdds, ratingLabel, buildCombo } from './model.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const SVG = (d) => `<svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -21,7 +21,7 @@ const state = {
   date: new URLSearchParams(location.search).get('date') || nyDate(),
   night: null, error: null, market: 'point', sort: 'point', q: '', team: '',
   odds: new Map(), // gameId -> { enabled, players }
-  rink: null, rinkGame: null, rinkKey: null, rinkMode: 'lineup', side: 'away', newsTeam: '', unit: 'L1', dfoLoaded: new Set(),
+  rink: null, rinkGame: null, rinkKey: null, rinkMode: 'lineup', side: 'away', comboT: 3, combo: null, newsTeam: '', unit: 'L1', dfoLoaded: new Set(),
 };
 
 // ---------------- Slip (saved on this device only) ----------------
@@ -183,6 +183,12 @@ function homeGames() {
         ${g.away.b2b || g.home.b2b ? `<div class="g-warn">${[g.away, g.home].filter((t) => t.b2b).map((t) => esc(t.abbr)).join(', ')} a joué hier soir</div>` : ''}
       </a>`).join('');
 }
+function countdown(n) {
+  const next = n.games.map((g) => Date.parse(g.start)).filter((t) => t > Date.now()).sort((a, b) => a - b)[0];
+  if (!next) return '';
+  const min = Math.round((next - Date.now()) / 60000);
+  return `<span class="soon">Premier match dans ${min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : `${min} min`}</span> · `;
+}
 function viewHome() {
   const n = state.night;
   if (!n.games.length) return `<section class="hero"><h1>Pas de match <span>${esc(longDate(n.date))}</span></h1><p class="lead">Utilise les flèches en haut pour changer de soirée.</p></section>`;
@@ -193,7 +199,7 @@ function viewHome() {
       <div id="rink" class="rink hero-rink" aria-label="Aréna 3D du match à la une"></div>
       <div class="hero-overlay">
         <h1>${n.games.length} match${n.games.length > 1 ? 's' : ''} <span>ce soir</span></h1>
-        <p class="lead">${liveN ? `<span class="live-dot"></span>${liveN} en direct · ` : ''}<span class="cap">${esc(longDate(n.date))}</span>, heure de Paris. ${n.players.length} joueurs analysés, gardiens notés sur 100.</p>
+        <p class="lead">${liveN ? `<span class="live-dot"></span>${liveN} en direct · ` : countdown(n)}<span class="cap">${esc(longDate(n.date))}</span>, heure de Paris. ${n.players.length} joueurs analysés, gardiens notés sur 100.</p>
         <a class="feature beam" href="#/match/${f.id}">${logo(f.away, 34)}<span><small>${isLive(f.state) ? 'En direct' : isDone(f.state) ? 'Terminé' : 'À la une'}</small>${esc(f.away.short)} @ ${esc(f.home.short)}</span>${logo(f.home, 34)}<b>Entrer dans l’aréna →</b></a>
       </div>
     </section>
@@ -252,11 +258,37 @@ function viewPicks() {
     <p class="lead">Classés par probabilité du modèle. La « cote juste » est la cote minimale pour que le pari vaille le coup.</p>
     <div class="chips" role="tablist">${MARKETS.map((x) => `<button role="tab" aria-selected="${x.id === m}" data-market="${x.id}">${esc(x.label)}</button>`).join('')}</div>
     <button class="ghost" id="load-all-odds">${oddsOn ? 'Cotes chargées' : 'Charger les cotes de tous les matchs'}</button>
+    <div class="extra-box combo-box"><h2>Combiné auto</h2><p class="fine">Choisis une cote : le site compose le combiné le plus probable parmi les matchs pas encore commencés (un joueur par match si possible).</p>
+      <div class="chips">${[2, 3, 5, 10].map((t) => `<button data-combo="${t}" aria-selected="${state.comboT === t}">Cote ${t}</button>`).join('')}</div>
+      <div id="combo-out">${comboHtml()}</div></div>
     <div class="extras">
       <div class="extra-box"><h2>Cotes rentables</h2><p class="fine">La cote FR estimée paie plus que la chance calculée par le modèle.</p><div id="value-bets">${valueBets()}</div></div>
       <div class="extra-box"><h2>Joueurs en feu</h2><p class="fine">Au moins 1 point sur chacun de leurs derniers matchs.</p><div id="hot-streaks"><p class="fine">Calcul des séries…</p></div></div>
     </div>
     <div class="grid">${list.map((p, i) => pickCard(p, m, i + 1)).join('')}</div></section>`;
+}
+
+function comboHtml() {
+  const now = Date.now(), cands = [];
+  for (const p of state.night.players) {
+    const g = state.night.games.find((x) => x.id === p.gameId);
+    if (!g || isLive(g.state) || isDone(g.state) || Date.parse(g.start) < now) continue; // only games not started yet
+    const o = state.odds.get(p.gameId)?.players?.[normName(p.name)] || {};
+    for (const m of MARKETS) {
+      const fr = frenchOdds(o[m.id]);
+      // without a bookmaker price, estimate it from the fair odds minus a typical 10 % margin
+      const odds = fr || Math.round(fairOdds(p.probs[m.id]) * 0.9 * 100) / 100;
+      if (odds > 1.15) cands.push({ p, m, gameId: p.gameId, playerId: p.id, prob: p.probs[m.id], odds, real: !!fr });
+    }
+  }
+  // one player per game when possible; on small nights, up to 2 per game
+  const c = buildCombo(cands, state.comboT) || buildCombo(cands, state.comboT, 2);
+  state.combo = c;
+  if (!c) return `<p class="empty">${cands.length ? 'Pas assez de matchs à venir pour cette cote.' : 'Tous les matchs de la soirée ont commencé.'}</p>`;
+  return `<ul class="vb-list">${c.legs.map(({ p, m, prob, odds, real }) => `<li>
+      <button class="vb-who" data-player="${p.id}">${face(p, 'mini')}<span><b>${esc(p.short)}</b><small>${esc(m.label)} · ${esc(p.team)} ${p.home ? 'vs' : '@'} ${esc(p.opp)}</small></span></button>
+      <span class="vb-num vb-model"><small>modèle</small>${pct(prob)}</span><span class="vb-num"><small>${real ? 'cote FR' : 'cote estimée'}</small>${real ? '' : '≈'}${odds2(odds)}</span></li>`).join('')}</ul>
+    <div class="combo-foot"><span>Cote <b>${odds2(c.odds)}</b></span><span>Chance <b>${pct(c.prob)}</b></span><button class="primary" id="combo-add">Tout mettre dans mon combiné</button></div>`;
 }
 
 // Value bets from the odds already loaded (or cached on the server: free).
@@ -280,7 +312,7 @@ async function fillPicksExtras() {
   const miss = n.games.filter((g) => !state.odds.has(g.id) && !isDone(g.state) && !oddsTried.has(g.id));
   miss.forEach((g) => oddsTried.add(g.id));
   Promise.all(miss.map((g) => loadGameOdds(g, { cachedOnly: true }).then((o) => { if (o?.players && Object.keys(o.players).length) state.odds.set(g.id, o); }).catch(() => {})))
-    .then(() => { const el = $('#value-bets'); if (el) el.innerHTML = valueBets(); });
+    .then(() => { const el = $('#value-bets'); if (el) el.innerHTML = valueBets(); const co = $('#combo-out'); if (co) co.innerHTML = comboHtml(); });
   const cands = [...n.players].sort((a, b) => b.points / Math.max(b.gp, 1) - a.points / Math.max(a.gp, 1)).slice(0, 40);
   const res = [];
   for (let i = 0; i < cands.length; i += 8) res.push(...await Promise.all(cands.slice(i, i + 8).map(async (p) => ({ p, s: await loadStreak(p.id) }))));
@@ -651,6 +683,7 @@ async function openPlayer(id) {
       <td><button class="add ${inSlip(p.id, m.id) ? 'on' : ''}" data-add="${p.id}" data-m="${m.id}" aria-label="Ajouter ${esc(m.label)} au combiné">${addIcon(inSlip(p.id, m.id))}</button></td></tr>`; }).join('')}
     </tbody></table>
  <h3>Forme</h3><div id="pform" class="pform">Chargement…</div>
+    <h3>10 derniers matchs</h3><div id="pchart" class="pchart"></div>
     <h3>Contre ${esc(p.opp)}</h3><div id="pvs" class="glog">Chargement…</div>
     <h3>5 derniers matchs</h3><div id="glog" class="glog">Chargement…</div>`;
   dlg.showModal();
@@ -660,7 +693,25 @@ async function openPlayer(id) {
   if (!$('#pform')) return;
   $('#pform').innerHTML = `<div class="pf-row">${formLine(f, p.opp)}</div><p class="fine">${f.last10Pts} points (${f.last10Goals} but${f.last10Goals > 1 ? "s" : ""}) sur ses ${f.last10N} derniers matchs, au moins 1 point dans ${f.last10Hits} d’entre eux.</p>`;
   $('#pvs').innerHTML = f.vs.n ? `<p class="fine">${f.vs.n} matchs depuis ${f.since} : ${f.vs.goals} buts, ${f.vs.assists} passes, ${f.vs.shots} tirs. Au moins 1 point dans ${f.vs.hits} sur ${f.vs.n}.</p><div class="glog-row">${f.vs.list.slice(0, 10).map(cell).join('')}</div>` : `<p class="fine">Aucun match contre ${esc(p.opp)} depuis ${f.since}.</p>`;
+  $('#pchart').innerHTML = sparkBars(f.last10 || []);
   $('#glog').innerHTML = games.length ? `<div class="glog-row">${games.map(cell).join('')}</div>` : 'Pas de match récent.';
+}
+
+// Points per game, oldest to newest: goals in gold on top of assists.
+function sparkBars(log) {
+  const list = [...log].reverse();
+  if (!list.length) return '<p class="fine">Pas de match cette saison.</p>';
+  const max = Math.max(3, ...list.map((g) => g.points || 0)), W = 30, H = 90;
+  const bars = list.map((g, i) => {
+    const a = (g.assists || 0) / max * H, gl = (g.goals || 0) / max * H, x = i * W + 6;
+    const d = (g.gameDate || '').replace(/^\d{4}-(\d\d)-(\d\d)$/, '$2/$1');
+    return `<g><title>${esc(d)} ${g.homeRoadFlag === 'H' ? 'vs' : '@'} ${esc(g.opponentAbbrev)} : ${g.goals || 0} but(s), ${g.assists || 0} passe(s)</title>
+      <rect x="${x}" y="${H - a}" width="${W - 12}" height="${a}" rx="3" fill="var(--ice2)"/><rect x="${x}" y="${H - a - gl}" width="${W - 12}" height="${gl}" rx="3" fill="var(--gold)"/>
+      ${g.points ? '' : `<rect x="${x}" y="${H - 3}" width="${W - 12}" height="3" rx="1.5" fill="var(--line)"/>`}
+      <text x="${x + (W - 12) / 2}" y="${H + 14}" text-anchor="middle">${esc(g.opponentAbbrev || '')}</text></g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${list.length * W} ${H + 18}" width="${list.length * W}" height="${H + 18}" role="img" aria-label="Points sur les ${list.length} derniers matchs">${bars}</svg>
+    <p class="fine"><span class="lg gold"></span>buts <span class="lg ice"></span>passes · du plus ancien au plus récent</p>`;
 }
 
 // ---------------- Router & render ----------------
@@ -750,6 +801,16 @@ document.addEventListener('click', (e) => {
   const nw = e.target.closest('[data-news]'); if (nw) { state.newsTeam = nw.dataset.news; document.querySelectorAll('[data-news]').forEach((b) => b.setAttribute('aria-selected', String(b === nw))); fillArticles(); return; }
   const mk = e.target.closest('[data-market]'); if (mk) { state.market = mk.dataset.market; render(); return; }
   const so = e.target.closest('[data-sort]'); if (so) { state.sort = so.dataset.sort; render(); return; }
+  const ct = e.target.closest('[data-combo]');
+  if (ct) {
+    state.comboT = +ct.dataset.combo;
+    document.querySelectorAll('[data-combo]').forEach((b) => b.setAttribute('aria-selected', String(b === ct)));
+    $('#combo-out').innerHTML = comboHtml(); return;
+  }
+  if (e.target.closest('#combo-add') && state.combo) {
+    for (const l of state.combo.legs) if (!inSlip(l.p.id, l.m.id)) slip.push({ key: `${l.p.id}:${l.m.id}`, id: l.p.id, name: l.p.name, team: l.p.team, opp: l.p.opp, gameId: l.p.gameId, home: l.p.home, market: l.m.id, prob: l.prob, odds: l.odds, date: state.date });
+    saveSlip(); renderSlip(); $('#slip').showModal(); return;
+  }
   const fv = e.target.closest('[data-fav]');
   if (fv) {
     const on = toggleFav(+fv.dataset.fav, fv.dataset.name);

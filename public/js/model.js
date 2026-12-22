@@ -108,3 +108,25 @@ export const mmss = (sec) => {
 export const FR_FACTOR = 0.85;
 export const frenchOdds = (dec) => (dec > 1 ? Math.round((1 + (dec - 1) * FR_FACTOR) * 100) / 100 : null);
 export const americanToDecimal = (us) => (us >= 100 ? 1 + us / 100 : us <= -100 ? 1 + 100 / -us : null);
+
+// Auto combo: for a target total odds, try 2 to 6 legs whose odds are close to
+// target^(1/k), one per game and per player, and keep the most likely combination.
+// cands: [{ gameId, playerId, prob, odds }]
+export function buildCombo(cands, target, maxPerGame = 1) {
+  let best = null;
+  for (let k = 2; k <= 6; k++) {
+    const per = Math.pow(target, 1 / k);
+    const pool = cands.filter((c) => c.odds >= per * 0.8 && c.odds <= per * 1.25 && c.prob > 0).sort((a, b) => b.prob * b.odds - a.prob * a.odds || b.prob - a.prob);
+    const legs = [], games = new Map(), players = new Set();
+    for (const c of pool) {
+      if ((games.get(c.gameId) || 0) >= maxPerGame || players.has(c.playerId)) continue;
+      legs.push(c); games.set(c.gameId, (games.get(c.gameId) || 0) + 1); players.add(c.playerId);
+      if (legs.length === k) break;
+    }
+    if (legs.length < k) continue;
+    const odds = legs.reduce((a, c) => a * c.odds, 1), prob = legs.reduce((a, c) => a * c.prob, 1);
+    if (odds < target * 0.7 || odds > target * 1.5) continue;
+    if (!best || prob * odds > best.prob * best.odds) best = { legs, odds, prob };
+  }
+  return best;
+}

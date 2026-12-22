@@ -386,3 +386,11 @@ button.unit-tag:hover{border-color:var(--ice2);color:var(--ice)}
   .stand .hide-m{display:none}
   .stand td,.stand th{padding:7px 4px}
 }
+.combo-box{margin:14px 0 0}.combo-box .chips{margin:8px 0}
+.combo-foot{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
+.combo-foot b{font:700 22px 'Barlow Condensed';color:var(--ice)}
+.combo-foot .primary{margin-left:auto}
+.pchart svg{max-width:100%;height:auto;display:block}
+.pchart text{font:600 9px 'DM Sans';fill:var(--ink3)}
+.pchart .lg{display:inline-block;width:10px;height:10px;border-radius:3px;margin:0 4px 0 6px;vertical-align:-1px}.lg.gold{background:var(--gold)}.lg.ice{background:var(--ice2)}
+.soon{color:var(--gold);font-weight:600}

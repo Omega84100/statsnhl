@@ -58,3 +58,13 @@ test('daily faceoff: fallback on player links in page order', () => {
   assert.equal(r.groups.pp1.length, 5); assert.equal(r.groups.g[0].name, 'Player 36');
   assert.equal(r.updated, '2026-11-10T15:45:58.375Z');
 });
+
+test('auto combo hits the target with one leg per game', async () => {
+  const { buildCombo } = await import('../public/js/model.js');
+  const cands = [];
+  for (let g = 0; g < 6; g++) for (let p = 0; p < 5; p++) { const prob = 0.3 + 0.08 * p; cands.push({ gameId: g, playerId: g * 10 + p, prob, odds: Math.round((1 / prob) * 0.95 * 100) / 100 }); }
+  const c = buildCombo(cands, 3);
+  assert.ok(c && c.odds >= 2.1 && c.odds <= 4.5);
+  assert.equal(new Set(c.legs.map((l) => l.gameId)).size, c.legs.length);
+  assert.equal(buildCombo([], 3), null);
+});

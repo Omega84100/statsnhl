@@ -266,7 +266,7 @@ export function loadForm(playerId, opp, date) {
     const last10 = cur.slice(0, 10), last5 = cur.slice(0, 5);
     const vs = all.filter((g) => g.opponentAbbrev === opp);
     return {
-      last5, last5Hits: last5.filter((g) => g.points > 0).length, last10Hits: last10.filter((g) => g.points > 0).length, last10N: last10.length,
+      last5, last10, last5Hits: last5.filter((g) => g.points > 0).length, last10Hits: last10.filter((g) => g.points > 0).length, last10N: last10.length,
       last10Pts: sum(last10, 'points'), last10Goals: sum(last10, 'goals'),
       vs: { list: vs, n: vs.length, goals: sum(vs, 'goals'), assists: sum(vs, 'assists'), points: sum(vs, 'points'), shots: sum(vs, 'shots'), hits: vs.filter((g) => g.points > 0).length },
       since: past[1].slice(0, 4),
