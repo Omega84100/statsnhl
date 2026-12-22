@@ -14,7 +14,7 @@ main{max-width:1240px;margin:0 auto;padding:0 20px 40px}
 section{padding:22px 0}
 
 /* top bar */
-.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;background:color-mix(in srgb,var(--bg) 97%,transparent);border-bottom:1px solid var(--line)}
 .brand{font:800 26px 'Barlow Condensed';color:var(--ink);text-decoration:none;letter-spacing:1px}.brand b{color:var(--ice);margin-left:2px}
 .day{display:flex;align-items:center;gap:6px}
 .day-label{position:relative;display:block;min-width:120px;text-align:center;font-weight:600;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
@@ -185,7 +185,7 @@ dialog::backdrop{background:#030b1bd9;backdrop-filter:blur(4px)}
 .hero-overlay{position:relative;z-index:2;max-width:560px;padding:34px 32px;pointer-events:none;background:linear-gradient(90deg,#060b16f0 0%,#060b16b0 60%,transparent);min-height:460px;display:flex;flex-direction:column;justify-content:flex-end}
 .hero-overlay>*{pointer-events:auto}
 .hero3d h1{text-shadow:0 4px 30px #000}
-.feature{display:inline-flex;align-items:center;gap:12px;margin-top:18px;padding:10px 14px;border-radius:14px;background:#0e1a30cc;border:1px solid color-mix(in srgb,var(--h) 60%,var(--line));color:var(--ink);text-decoration:none;backdrop-filter:blur(6px);flex-wrap:wrap;align-self:flex-start;transition:transform .2s,border-color .2s}
+.feature{display:inline-flex;align-items:center;gap:12px;margin-top:18px;padding:10px 14px;border-radius:14px;background:#0e1a30eb;border:1px solid color-mix(in srgb,var(--h) 60%,var(--line));color:var(--ink);text-decoration:none;flex-wrap:wrap;align-self:flex-start;transition:transform .2s,border-color .2s}
 .feature:hover{transform:translateY(-2px);border-color:var(--ice)}
 .feature span{display:grid;font:700 20px 'Barlow Condensed'}.feature small{font:600 11px 'DM Sans';letter-spacing:1.2px;text-transform:uppercase;color:var(--gold)}
 .feature b{color:var(--ice);font-size:14px}

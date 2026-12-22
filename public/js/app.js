@@ -260,7 +260,7 @@ function viewHome() {
       <div class="hero-overlay">
         <h1>${n.games.length} match${n.games.length > 1 ? 's' : ''} <span>ce soir</span></h1>
         <p class="lead">${liveN ? `<span class="live-dot"></span>${liveN} en direct · ` : countdown(n)}<span class="cap">${esc(longDate(n.date))}</span>, heure de Paris. ${n.players.length} joueurs analysés, gardiens notés sur 100.</p>
-        <a class="feature beam" href="#/match/${f.id}">${logo(f.away, 34)}<span><small>${isLive(f.state) ? 'En direct' : isDone(f.state) ? 'Terminé' : 'À la une'}</small>${esc(f.away.short)} @ ${esc(f.home.short)}</span>${logo(f.home, 34)}<b>Entrer dans l’aréna →</b></a>
+        <a class="feature" href="#/match/${f.id}">${logo(f.away, 34)}<span><small>${isLive(f.state) ? 'En direct' : isDone(f.state) ? 'Terminé' : 'À la une'}</small>${esc(f.away.short)} @ ${esc(f.home.short)}</span>${logo(f.home, 34)}<b>Entrer dans l’aréna →</b></a>
       </div>
     </section>
     <section class="games" id="home-games">${homeGames()}</section>

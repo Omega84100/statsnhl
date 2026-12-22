@@ -99,7 +99,10 @@ const SLOTS = { C: [12, 0], LW: [14, 20], RW: [14, -20], D1: [42, 14], D2: [42, 
 // Power saving: the arena animates at 30 images/s (not 60-120), stops drawing when it
 // is off screen or the tab is hidden, and goes to sleep after a while without any touch
 // (it wakes up as soon as it is touched or scrolled back into view).
-const FPS = 30, FRAME_MS = 1000 / FPS, AWAKE_MS = 45000;
+// While the user drags/zooms the arena it runs at the screen's full rate (smooth), and
+// on computers the idle rotation runs at 60 too; phones idle at 30 to save battery.
+const FINE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: fine)').matches;
+const FRAME_MS = 1000 / (FINE_POINTER ? 60 : 30), AWAKE_MS = 45000;
 
 export function createRink(container, { onPick, small = false, shiftX = 0, autoRotateSpeed = 0.35 } = {}) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -114,13 +117,15 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
   const camera = new THREE.PerspectiveCamera(40, 1, 1, 1500);
   camera.position.set(0, 110, 120);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; controls.dampingFactor = 0.1; // per frame, so doubled for 30 images/s
+  controls.enableDamping = true; controls.dampingFactor = 0.05; // adjusted to the frame time in the loop
   controls.maxPolarAngle = Math.PI / 2.15;
   controls.minDistance = 60; controls.maxDistance = 320;
   controls.autoRotate = !reduced; controls.autoRotateSpeed = autoRotateSpeed;
   controls.enablePan = false;
   renderer.domElement.addEventListener('pointerdown', () => { controls.autoRotate = false; }, { once: true });
-  controls.addEventListener('start', () => wake());
+  let dragging = false, fastUntil = 0;
+  controls.addEventListener('start', () => { dragging = true; wake(); });
+  controls.addEventListener('end', () => { dragging = false; fastUntil = performance.now() + 1200; });
 
   scene.add(new THREE.HemisphereLight(0xdfeeff, 0x1a2a44, 1.6));
   const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(40, 120, 60); scene.add(sun);
@@ -305,8 +310,10 @@ export function createRink(container, { onPick, small = false, shiftX = 0, autoR
     raf = 0;
     if (!running || !inView || document.hidden) return;
     const awake = now < awakeUntil;
-    if (now - last >= FRAME_MS - 2 || (dirty && !awake)) {
+    const fast = dragging || now < fastUntil;
+    if (fast || now - last >= FRAME_MS - 2 || (dirty && !awake)) {
       const dt = Math.min((now - last) / 1000, 0.1);
+      controls.dampingFactor = 1 - Math.pow(0.95, Math.max(dt, 1 / 240) * 60); // same feel at any frame rate
       last = now;
       if (awake) {
         t += dt;
