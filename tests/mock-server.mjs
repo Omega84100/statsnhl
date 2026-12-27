@@ -57,10 +57,10 @@ const nhl = (p) => {
   if ((m = p.match(/^roster\/(\w+)\/current$/))) return rosters[m[1]];
   if ((m = p.match(/^club-schedule\/(\w+)\/week\/now$/))) return { games: [0, 1, 2, 3].map((k) => ({ id: 2026020290 + k, startTimeUTC: `${shiftDateMock(today, k - 1)}T23:00:00Z`, gameState: k === 0 ? 'OFF' : 'FUT', awayTeam: { abbrev: k % 2 ? m[1] : 'BOS', score: k === 0 ? 2 : undefined }, homeTeam: { abbrev: k % 2 ? 'NYR' : m[1], score: k === 0 ? 4 : undefined } })) };
   if (p.endsWith('/boxscore')) {
-    const line = (abbr) => clubStats[abbr].skaters.map((x, k) => ({ playerId: x.playerId, name: x.lastName, goals: k % 4 === 0 ? 1 : 0, assists: k % 3 === 0 ? 1 : 0, points: (k % 4 === 0 ? 1 : 0) + (k % 3 === 0 ? 1 : 0), sog: k % 5 }));
+    const line = (abbr) => clubStats[abbr].skaters.map((x, k) => ({ playerId: x.playerId, name: x.lastName, goals: k % 4 === 0 ? 1 : 0, assists: k % 3 === 0 ? 1 : 0, points: (k % 4 === 0 ? 1 : 0) + (k % 3 === 0 ? 1 : 0), sog: k % 5, position: x.positionCode, sweaterNumber: 10 + k, shifts: 12 + (k % 7), toi: `${Math.max(4, 16 - k % 13)}:${String((k * 7) % 60).padStart(2, '0')}` }));
     const [a, h] = p.includes('2026020300') ? ['MTL', 'TOR'] : ['EDM', 'VGK'];
     if (!p.includes('2026020300')) return { gameState: 'FUT' };
-    return { gameState: 'OFF', playerByGameStats: { awayTeam: { forwards: line(a).slice(0, 13), defense: line(a).slice(13) }, homeTeam: { forwards: line(h).slice(0, 13), defense: line(h).slice(13) } } };
+    return { gameState: 'LIVE', periodDescriptor: { number: 2 }, clock: { timeRemaining: '07:42', inIntermission: false }, playerByGameStats: { awayTeam: { forwards: line(a).slice(0, 13), defense: line(a).slice(13) }, homeTeam: { forwards: line(h).slice(0, 13), defense: line(h).slice(13) } } };
   }
   if (p.endsWith('/play-by-play')) {
     const plays = [];

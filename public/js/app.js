@@ -626,6 +626,7 @@ function viewMatch(id) {
       ${teamSwitch(g)}
       <div id="unit-panel">${unitPanel(g)}</div>
     </section>
+    ${started ? `<section id="live-toi"><div class="sec-head"><h2>Temps de glace ${isLive(g.state) ? 'en direct' : 'du match'}</h2><span class="more" id="toi-meta"></span></div>${teamSwitch(g)}<div class="live-toi" data-side="${state.side}"><div class="loading small"><span class="puck"></span>Chargement de la feuille de match…</div></div></section>` : ''}
     <section><h2>Duel de gardiens</h2><div class="goalie-grid two">${goalieCard(g.away.starter, g.away, g.home)}${goalieCard(g.home.starter, g.home, g.away)}</div></section>
     <section><h2>Compositions ${g.away.linesSource === 'dailyfaceoff' ? '<span class="src">Daily Faceoff</span>' : '<span class="src">estimées</span>'}</h2>${teamSwitch(g)}<div class="lineups" data-side="${state.side}">${lineupBlock(g.away)}${lineupBlock(g.home)}</div></section>
     <section><div class="sec-head"><h2>Paris joueurs</h2><span class="fine">${odds?.enabled ? (Object.keys(odds.players || {}).length ? 'Cotes US converties (−15 % sur le gain)' : odds.error || 'Pas encore de cotes pour ce match') : odds ? 'Cotes : ajoute ta clé The Odds API pour les voir' : 'Chargement des cotes…'}</span></div>
@@ -734,6 +735,38 @@ async function fillContext(g) {
     ${tips.length ? `<div class="tips"><h3>À savoir avant de parier</h3><ul>${tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>` : ''}
     ${arts.length ? `<h3 class="sub-h">Articles sur ce match</h3><div class="articles small">${arts.map((a) => articleCard(a)).join('')}</div>` : ''}`;
 }
+
+// ---------------- Live ice time (official box score, refreshed with the scores) ----------------
+const secs = (t) => { const [m, s] = String(t || '0:0').split(':').map(Number); return (m || 0) * 60 + (s || 0); };
+async function fillLiveToi(g) {
+  const box = await loadBoxscore(g.id);
+  const el = document.querySelector('#live-toi .live-toi'); if (!el || route().id !== g.id) return;
+  const pg = box?.playerByGameStats;
+  if (!pg) { el.innerHTML = '<p class="empty">Feuille de match pas encore disponible.</p>'; return; }
+  // How much of the game has been played (for the "pace" vs the season average).
+  const per = box.periodDescriptor?.number || g.period || 1, left = secs(box.clock?.timeRemaining ?? g.clock);
+  const over = isDone(box.gameState || g.state);
+  const elapsed = over ? 3600 : Math.min(3600, (Math.min(per, 3) - 1) * 1200 + (per <= 3 ? 1200 - left : 1200));
+  $('#toi-meta') && ($('#toi-meta').textContent = over ? 'match terminé' : box.clock?.inIntermission ? `entracte après la ${per}e période` : `${per > 3 ? 'prolongation' : per + 'e période'} · ${box.clock?.timeRemaining || ''} · mis à jour toutes les 30 s`);
+  const known = new Map(state.night.players.filter((p) => p.gameId === g.id).map((p) => [p.id, p]));
+  const col = (side, t) => {
+    const list = [...(pg[side]?.forwards || []), ...(pg[side]?.defense || [])].map((x) => ({ ...x, s: secs(x.toi) })).sort((a, b) => b.s - a.s);
+    const max = Math.max(1, ...list.map((x) => x.s));
+    return `<div class="toi-col" style="--tc:${t.color}"><h3>${logo(t, 24)} ${esc(t.abbr)}</h3>
+      <div class="toi-head"><span>Joueur</span><span>Glace</span><span>Rythme</span><span>Prés.</span><span>B-A</span><span>Tirs</span></div>
+      ${list.map((x) => {
+        const p = known.get(x.playerId), avg = p?.toi;
+        const pace = avg && elapsed > 300 ? x.s / (avg * (elapsed / 3600)) - 1 : null;
+        const nm = txtName(x.name) || p?.short || '';
+        return `<button class="toi-row" data-player="${x.playerId}"><span class="toi-name"><b>${esc(nm)}</b><small>${esc(({ L: 'AG', R: 'AD' })[x.position] || x.position || '')}${x.sweaterNumber ? ' · #' + x.sweaterNumber : ''}</small></span>
+          <span class="toi-t"><b>${esc(x.toi || '0:00')}</b><i style="width:${Math.round((x.s / max) * 100)}%"></i></span>
+          <span class="toi-pace ${pace == null ? '' : pace >= 0.08 ? 'pos' : pace <= -0.08 ? 'neg' : ''}" title="${avg ? `Moyenne saison : ${mmss(avg)} par match` : ''}">${pace == null ? '—' : (pace >= 0 ? '+' : '') + Math.round(pace * 100) + ' %'}</span>
+          <span class="num">${x.shifts ?? '—'}</span><span class="num">${x.goals || 0}-${x.assists || 0}</span><span class="num">${x.sog ?? 0}</span></button>`;
+      }).join('')}</div>`;
+  };
+  el.innerHTML = col('awayTeam', g.away) + col('homeTeam', g.home);
+}
+const txtName = (v) => (typeof v === 'string' ? v : v?.default || '');
 
 // ---------------- Rink wiring ----------------
 const proxied = (u) => u ? u.replace('https://assets.nhle.com/', '/api/img/') : null;
@@ -916,6 +949,7 @@ function render() {
     if (g) {
       mountRink(g);
       fillContext(g);
+      if (isLive(g.state) || isDone(g.state)) fillLiveToi(g);
       ensureDfo(g);
       if (!state.odds.has(g.id)) loadGameOdds(g).then((o) => { state.odds.set(g.id, o); if (route().id === g.id) refreshMatchTable(); });
     }
@@ -1012,7 +1046,7 @@ document.addEventListener('click', (e) => {
   if (sd) {
     state.side = sd.dataset.side;
     document.querySelectorAll('.team-switch [data-side]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.side === state.side)));
-    document.querySelectorAll('.unit-panel, .lineups').forEach((x) => { x.dataset.side = state.side; });
+    document.querySelectorAll('.unit-panel, .lineups, .live-toi').forEach((x) => { x.dataset.side = state.side; });
     fillForms();
     return;
   }
@@ -1095,6 +1129,7 @@ async function updateLive() {
       $('#mh-status') && ($('#mh-status').innerHTML = gameStatus(g));
       const sb = document.querySelector('[data-rink="shots"]'); if (sb && (isLive(g.state) || isDone(g.state))) sb.disabled = false;
       if (state.rinkMode === 'shots') showShots(g);
+      if (isLive(g.state) || isDone(g.state)) { if (!$('#live-toi')) render(); else fillLiveToi(g); }
     }
   } else if (r.name === '' && $('#home-games')) $('#home-games').innerHTML = homeGames();
   const fg = n.games.find((x) => x.id === state.rinkGame); if (fg) updateScoreboard(fg);
