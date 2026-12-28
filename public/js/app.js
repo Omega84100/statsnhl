@@ -746,7 +746,7 @@ async function fillLiveToi(g) {
   // How much of the game has been played (for the "pace" vs the season average).
   const per = box.periodDescriptor?.number || g.period || 1, left = secs(box.clock?.timeRemaining ?? g.clock);
   const over = isDone(box.gameState || g.state);
-  const elapsed = over ? 3600 : Math.min(3600, (Math.min(per, 3) - 1) * 1200 + (per <= 3 ? 1200 - left : 1200));
+  const elapsed = over ? 3600 : Math.min(3600, (Math.min(per, 3) - 1) * 1200 + (per <= 3 && !box.clock?.inIntermission ? 1200 - left : 1200));
   $('#toi-meta') && ($('#toi-meta').textContent = over ? 'match terminé' : box.clock?.inIntermission ? `entracte après la ${per}e période` : `${per > 3 ? 'prolongation' : per + 'e période'} · ${box.clock?.timeRemaining || ''} · mis à jour toutes les 30 s`);
   const known = new Map(state.night.players.filter((p) => p.gameId === g.id).map((p) => [p.id, p]));
   const col = (side, t) => {
